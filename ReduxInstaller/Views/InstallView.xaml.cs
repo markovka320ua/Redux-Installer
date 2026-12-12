@@ -13,6 +13,9 @@ namespace ReduxInstaller.Views
     {
         private readonly InstallCoordinator _coordinator = InstallCoordinator.Instance;
         private IReadOnlyList<ReduxModItem> _mods = Array.Empty<ReduxModItem>();
+        private IReadOnlyList<ReduxModItem> _shown = Array.Empty<ReduxModItem>();
+        private string _search = "";
+        private string? _author;
         private ReduxModItem? _detail;
         private InstallTab _tab;
         private bool _operationShown;
@@ -27,6 +30,7 @@ namespace ReduxInstaller.Views
             {
                 _coordinator.PropertyChanged += OnCoordinatorChanged;
                 AppState.Instance.Changed += OnStateChanged;
+                LibraryService.Instance.Changed += OnLibraryChanged;
                 SelectTab(_tab);
                 UpdateMode(animate: false);
                 await LoadCatalogAsync(false);
@@ -35,6 +39,7 @@ namespace ReduxInstaller.Views
             {
                 _coordinator.PropertyChanged -= OnCoordinatorChanged;
                 AppState.Instance.Changed -= OnStateChanged;
+                LibraryService.Instance.Changed -= OnLibraryChanged;
             };
             SizeChanged += (_, _) => UpdateColumns();
             PreviewKeyDown += (_, e) =>
@@ -56,6 +61,7 @@ namespace ReduxInstaller.Views
             {
                 InstallTab.Link => TabLink,
                 InstallTab.File => TabFile,
+                InstallTab.Library => TabLibrary,
                 _ => TabCatalog
             };
             if (button.IsChecked != true) button.IsChecked = true;
@@ -63,22 +69,27 @@ namespace ReduxInstaller.Views
             CatalogPanel.Visibility = Vis(tab == InstallTab.Catalog);
             LinkPanel.Visibility = Vis(tab == InstallTab.Link);
             FilePanel.Visibility = Vis(tab == InstallTab.File);
+            LibraryPanel.Visibility = Vis(tab == InstallTab.Library);
 
             FrameworkElement shown = tab switch
             {
                 InstallTab.Link => LinkPanel,
                 InstallTab.File => FilePanel,
+                InstallTab.Library => LibraryPanel,
                 _ => CatalogPanel
             };
             Motion.SlideIn(shown, 8, 220);
 
             if (tab == InstallTab.Link) UrlBox.Focus();
+            if (tab == InstallTab.Library) RenderLibrary();
+            if (tab == InstallTab.Catalog && _mods.Count > 0) ReduxCatalogService.Instance.MarkAllSeen();
         }
 
         private void Tab_Click(object sender, RoutedEventArgs e)
         {
             if (ReferenceEquals(sender, TabLink)) SelectTab(InstallTab.Link);
             else if (ReferenceEquals(sender, TabFile)) SelectTab(InstallTab.File);
+            else if (ReferenceEquals(sender, TabLibrary)) SelectTab(InstallTab.Library);
             else SelectTab(InstallTab.Catalog);
         }
 
@@ -128,12 +139,13 @@ namespace ReduxInstaller.Views
                 var service = ReduxCatalogService.Instance;
                 _mods = await service.GetModsAsync(force);
 
-                CatalogList.ItemTemplate = (DataTemplate)Resources[_mods.Count == 1 ? "ModFeatured" : "ModCard"];
-                CatalogList.ItemsSource = _mods;
-                UpdateColumns();
+                BuildAuthorChips();
+                ApplyFilter();
                 MarkInstalled();
+                if (_tab == InstallTab.Catalog) service.MarkAllSeen();
 
                 CatalogEmpty.Visibility = Vis(_mods.Count == 0);
+                CatalogTools.Visibility = Vis(_mods.Count > 1);
                 var (brush, key) = service.Source switch
                 {
                     CatalogSource.Online => ("SuccessBrush", "CatalogOnline"),
@@ -156,6 +168,112 @@ namespace ReduxInstaller.Views
                 RefreshButton.IsEnabled = true;
             }
         }
+
+        #region Search / sort / authors
+
+        /// <summary>Applies the search text, the author chip and the sort order to the catalog.</summary>
+        private void ApplyFilter()
+        {
+            IEnumerable<ReduxModItem> query = _mods;
+
+            if (_author != null)
+            {
+                query = query.Where(m => string.Equals(m.Author?.Trim(), _author, StringComparison.OrdinalIgnoreCase));
+            }
+
+            var words = _search.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (words.Length > 0)
+            {
+                query = query.Where(m =>
+                {
+                    var text = $"{m.Title} {m.Author} {m.ShortDescription} {m.Version}";
+                    return words.All(w => text.Contains(w, StringComparison.CurrentCultureIgnoreCase));
+                });
+            }
+
+            if (SortName.IsChecked == true)
+            {
+                query = query.OrderBy(m => m.Title, StringComparer.CurrentCultureIgnoreCase);
+            }
+            else if (SortSize.IsChecked == true)
+            {
+                // Smallest first; entries without a size go last.
+                query = query.OrderBy(m => m.SizeBytes == 0).ThenBy(m => m.SizeBytes);
+            }
+
+            _shown = query.ToList();
+
+            CatalogList.ItemTemplate = (DataTemplate)Resources[_mods.Count == 1 ? "ModFeatured" : "ModCard"];
+            CatalogList.ItemsSource = _shown;
+            CatalogNoResults.Visibility = Vis(_mods.Count > 0 && _shown.Count == 0);
+            UpdateColumns();
+        }
+
+        private void BuildAuthorChips()
+        {
+            var authors = _mods
+                .Select(m => m.Author?.Trim())
+                .Where(a => !string.IsNullOrEmpty(a))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(a => a, StringComparer.CurrentCultureIgnoreCase)
+                .ToList();
+
+            if (_author != null && !authors.Contains(_author, StringComparer.OrdinalIgnoreCase)) _author = null;
+
+            AuthorChips.Children.Clear();
+            AuthorChips.Visibility = Vis(authors.Count > 1);
+            if (authors.Count <= 1) return;
+
+            AddAuthorChip(L.T("CatalogAllAuthors"), null);
+            foreach (var author in authors) AddAuthorChip(author!, author);
+        }
+
+        private void AddAuthorChip(string text, string? author)
+        {
+            var chip = new RadioButton
+            {
+                Style = Ui.Res<Style>("SegmentItem"),
+                GroupName = "CatalogAuthor",
+                Content = text,
+                Height = 32,
+                FontSize = 12.5,
+                Padding = new Thickness(13, 0, 13, 0),
+                Margin = new Thickness(0, 0, 6, 6),
+                IsChecked = string.Equals(author, _author, StringComparison.OrdinalIgnoreCase)
+            };
+            chip.Click += (_, _) =>
+            {
+                _author = author;
+                ApplyFilter();
+            };
+            AuthorChips.Children.Add(chip);
+        }
+
+        private void Search_Changed(object sender, TextChangedEventArgs e)
+        {
+            _search = SearchBox.Text.Trim();
+            SearchClear.Visibility = Vis(SearchBox.Text.Length > 0);
+            if (IsLoaded) ApplyFilter();
+        }
+
+        private void SearchClear_Click(object sender, RoutedEventArgs e)
+        {
+            SearchBox.Clear();
+            SearchBox.Focus();
+        }
+
+        private void Sort_Click(object sender, RoutedEventArgs e) => ApplyFilter();
+
+        private void ResetFilters_Click(object sender, RoutedEventArgs e)
+        {
+            _author = null;
+            SortDefault.IsChecked = true;
+            SearchBox.Clear(); // re-filters through Search_Changed
+            BuildAuthorChips();
+            ApplyFilter();
+        }
+
+        #endregion
 
         private void UpdateColumns()
         {
@@ -200,6 +318,8 @@ namespace ReduxInstaller.Views
         #region Details overlay
 
         /// <summary>Opens the details of the first catalog entry (used by the debug screenshot script).</summary>
+        internal void SearchForTest(string text) => SearchBox.Text = text;
+
         internal void OpenFirstDetails()
         {
             if (_mods.Count > 0) OpenDetails(_mods[0]);
@@ -269,6 +389,91 @@ namespace ReduxInstaller.Views
             CloseDetails();
             await _coordinator.InstallFromCatalogAsync(mod);
         }
+
+        #endregion
+
+        #region Library
+
+        private void OnLibraryChanged(object? sender, EventArgs e) => Dispatcher.Invoke(() =>
+        {
+            ReduxCatalogService.Instance.RefreshDownloadedFlags();
+            if (_tab == InstallTab.Library) RenderLibrary();
+        });
+
+        private void RenderLibrary()
+        {
+            var library = LibraryService.Instance;
+            var entries = library.Entries;
+
+            LibraryEmpty.Visibility = Vis(entries.Count == 0);
+            LibraryCard.Visibility = Vis(entries.Count > 0);
+            LibraryEmptyText.Text = L.T(library.IsEnabled ? "LibraryEmptyText" : "LibraryDisabledText");
+            LibrarySummary.Text = L.F("LibrarySummary", entries.Count, Fmt.Bytes(entries.Sum(e => e.Size)));
+
+            LibraryList.Children.Clear();
+            for (var i = 0; i < entries.Count; i++)
+            {
+                if (i > 0) LibraryList.Children.Add(new Border { Style = Ui.Res<Style>("Divider"), Margin = new Thickness(0, 12, 0, 12) });
+                LibraryList.Children.Add(CreateLibraryRow(entries[i]));
+            }
+        }
+
+        private FrameworkElement CreateLibraryRow(LibraryEntry entry)
+        {
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            grid.Children.Add(new Border
+            {
+                Style = Ui.Res<Style>("IconTile"),
+                Child = new System.Windows.Shapes.Path { Data = Ui.Res<Geometry>("IconArchive"), Style = Ui.Res<Style>("IconPath") }
+            });
+
+            var title = string.IsNullOrWhiteSpace(entry.Version) ? entry.Name : $"{entry.Name}  ·  {entry.Version}";
+            var texts = new StackPanel { Margin = new Thickness(15, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
+            texts.Children.Add(new TextBlock { Text = title, Style = Ui.Res<Style>("H3"), TextTrimming = TextTrimming.CharacterEllipsis });
+            texts.Children.Add(new TextBlock
+            {
+                Text = $"{Fmt.Bytes(entry.Size)}  ·  {L.F("LibraryAddedOn", entry.AddedUtc.ToLocalTime().ToString("d"))}",
+                Style = Ui.Res<Style>("Caption"),
+                Margin = new Thickness(0, 2, 0, 0)
+            });
+            Grid.SetColumn(texts, 1);
+            grid.Children.Add(texts);
+
+            var install = new Button { Style = Ui.Res<Style>("BtnPrimary"), Content = L.T("ActionInstall"), VerticalAlignment = VerticalAlignment.Center };
+            Ui.SetIcon(install, Ui.Res<Geometry>("IconDownload"));
+            install.Click += async (_, _) => await _coordinator.InstallFromLibraryAsync(entry);
+            Grid.SetColumn(install, 2);
+            grid.Children.Add(install);
+
+            var delete = new Button
+            {
+                Style = Ui.Res<Style>("BtnIcon"),
+                Width = 40,
+                Height = 40,
+                Margin = new Thickness(8, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = L.T("LibraryDelete")
+            };
+            Ui.SetIcon(delete, Ui.Res<Geometry>("IconTrash"));
+            Ui.SetIconSize(delete, 15);
+            delete.Click += async (_, _) =>
+            {
+                var confirmed = await NotificationService.Instance.ConfirmAsync(
+                    L.T("LibraryDeleteTitle"), L.F("LibraryDeleteMessage", entry.Name, Fmt.Bytes(entry.Size)), L.T("LibraryDelete"), danger: true);
+                if (confirmed) LibraryService.Instance.Remove(entry);
+            };
+            Grid.SetColumn(delete, 3);
+            grid.Children.Add(delete);
+
+            return grid;
+        }
+
+        private void LibraryOpen_Click(object sender, RoutedEventArgs e) => GameFolderActions.OpenFolder(LibraryService.Instance.Folder);
 
         #endregion
 

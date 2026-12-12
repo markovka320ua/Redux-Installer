@@ -64,6 +64,8 @@ namespace ReduxInstaller
             UpdateService.Instance.UpdateStateChanged += (_, _) =>
                 Ui.SetBadge(NavAbout, UpdateService.Instance.LastResult?.HasUpdate == true);
             SettingsService.Instance.SettingsChanged += (_, _) => UpdateTray();
+            ReduxCatalogService.Instance.UnseenChanged += (_, _) =>
+                Dispatcher.BeginInvoke(() => Ui.SetBadge(NavInstall, ReduxCatalogService.Instance.HasUnseen));
 
             SourceInitialized += (_, _) => ApplyWindowAttributes();
             StateChanged += (_, _) => OnWindowStateChanged();
@@ -79,6 +81,7 @@ namespace ReduxInstaller
 
             Navigate(PageId.Home, null, force: true);
             UpdateSidebar();
+            ShowOnboardingIfNeeded();
         }
 
         private async void OnLoaded(object sender, RoutedEventArgs e)
@@ -89,7 +92,7 @@ namespace ReduxInstaller
             {
                 // First run (or the game moved): look for GTA V without asking.
                 var gta = new GtaVService();
-                if (!ShotMode && !gta.IsValidGtaVInstallation(SettingsService.Instance.GetGtaVPath()))
+                if (!ShotMode && !_onboardingActive && !gta.IsValidGtaVInstallation(SettingsService.Instance.GetGtaVPath()))
                 {
                     await GameFolderActions.AutoDetectAsync(quietWhenMissing: true);
                 }
@@ -101,9 +104,18 @@ namespace ReduxInstaller
                     var update = await UpdateService.Instance.CheckForUpdatesAsync();
                     if (update.HasUpdate)
                     {
-                        NotificationService.Instance.ShowInfo(L.F("UpdateAvailableToast", update.LatestVersion), L.T("UpdateAvailableToastHint"));
+                        if (SettingsService.Instance.AutoUpdate && UpdateService.Instance.CanSelfUpdate)
+                        {
+                            _ = StageUpdateAsync(update);
+                        }
+                        else
+                        {
+                            NotificationService.Instance.ShowInfo(L.F("UpdateAvailableToast", update.LatestVersion), L.T("UpdateAvailableToastHint"));
+                        }
                     }
                 }
+
+                if (!ShotMode) _ = AnnounceNewModsAsync();
             }
             catch (Exception ex)
             {
@@ -117,6 +129,80 @@ namespace ReduxInstaller
         }
 
         private static bool ShotMode => !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("REDUX_INSTALLER_SHOTS"));
+
+        #region Startup extras
+
+        /// <summary>Downloads the new version in the background; it is swapped in on the next start.</summary>
+        private static async Task StageUpdateAsync(UpdateCheckResult update)
+        {
+            var staged = await UpdateService.Instance.StageUpdateAsync(update);
+            if (staged)
+            {
+                NotificationService.Instance.ShowSuccess(L.F("UpdateStagedToast", update.LatestVersion), L.T("UpdateStagedToastHint"));
+            }
+            else
+            {
+                NotificationService.Instance.ShowInfo(L.F("UpdateAvailableToast", update.LatestVersion), L.T("UpdateAvailableToastHint"));
+            }
+        }
+
+        /// <summary>Loads the catalog quietly and tells the user when something new has appeared in it.</summary>
+        private async Task AnnounceNewModsAsync()
+        {
+            try
+            {
+                var catalog = ReduxCatalogService.Instance;
+                await catalog.GetModsAsync();
+
+                var fresh = catalog.NewMods;
+                if (fresh.Count == 0 || _currentPage == PageId.Install) return;
+
+                var names = string.Join(", ", fresh.Take(3).Select(m => m.Title));
+                if (fresh.Count > 3) names += "…";
+                NotificationService.Instance.ShowInfo(L.F("CatalogNewToast", fresh.Count), names);
+            }
+            catch (Exception ex)
+            {
+                LoggingService.Instance.Debug("Failed to check the catalog for new entries", ex);
+            }
+        }
+
+        private bool _onboardingActive;
+
+        /// <summary>The first-run wizard: only for a fresh setup where the game folder is not known yet.</summary>
+        private void ShowOnboardingIfNeeded()
+        {
+            var settings = SettingsService.Instance;
+            if (settings.OnboardingDone) return;
+
+            var forced = (Environment.GetEnvironmentVariable("REDUX_INSTALLER_SHOT_SCRIPT") ?? "").Contains("onboarding");
+            if (ShotMode && !forced) return;
+
+            if (!forced && new GtaVService().IsValidGtaVInstallation(settings.GetGtaVPath()))
+            {
+                settings.OnboardingDone = true; // an existing setup: nothing to ask
+                return;
+            }
+
+            var view = new OnboardingView();
+            view.Finished += finished =>
+            {
+                _onboardingActive = false;
+                UpdateSidebar();
+                if (finished) Navigate(PageId.Install);
+                Motion.FadeOut(OnboardingLayer, 220, () =>
+                {
+                    OnboardingLayer.Content = null;
+                    OnboardingLayer.Visibility = Visibility.Collapsed;
+                });
+            };
+
+            _onboardingActive = true;
+            OnboardingLayer.Content = view;
+            OnboardingLayer.Visibility = Visibility.Visible;
+        }
+
+        #endregion
 
         #region Navigation
 
@@ -197,13 +283,15 @@ namespace ReduxInstaller
             OpCard.Visibility = Visibility.Collapsed;
             GameCard.Visibility = Visibility.Visible;
 
+            GameSwitchIcon.Visibility = SettingsService.Instance.GetGameFolders().Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+
             var brush = Ui.Res<Brush>(state.IsGameFound ? "SuccessBrush" : "WarningBrush");
             GameDot.Fill = brush;
             GameDotGlow.Fill = brush;
 
             if (state.IsGameFound)
             {
-                GameTitle.Text = state.Platform == GamePlatform.Unknown ? "GTA V" : $"GTA V · {state.PlatformName}";
+                GameTitle.Text = state.Platform == GamePlatform.Unknown ? state.GameName : $"{state.GameName} · {state.PlatformName}";
                 GameSub.Text = state.IsReduxInstalled
                     ? L.F("SidebarReduxInstalled", state.Manifest?.LatestPackage?.Name ?? "Redux")
                     : L.T("SidebarReduxNone");
@@ -215,8 +303,17 @@ namespace ReduxInstaller
             }
         }
 
-        private void GameCard_Click(object sender, MouseButtonEventArgs e)
-            => Navigate(AppState.Instance.IsGameFound ? PageId.Manage : PageId.Settings);
+        private async void GameCard_Click(object sender, MouseButtonEventArgs e)
+        {
+            // Several copies of the game (Legacy + Enhanced): the card is a quick switcher.
+            if (SettingsService.Instance.GetGameFolders().Count > 1)
+            {
+                await GameFolderActions.ChooseGameAsync();
+                return;
+            }
+
+            Navigate(AppState.Instance.IsGameFound ? PageId.Manage : PageId.Settings);
+        }
 
         private void OpCard_Click(object sender, MouseButtonEventArgs e)
             => Navigate(_coordinator.Stage == OperationStage.Removing ? PageId.Manage : PageId.Install);
@@ -464,7 +561,7 @@ namespace ReduxInstaller
 
         private void OnDragOver(object sender, DragEventArgs e)
         {
-            var canDrop = !_coordinator.IsBusy && _activeDialog == null && GetDroppedArchive(e) != null;
+            var canDrop = !_coordinator.IsBusy && _activeDialog == null && !_onboardingActive && GetDroppedArchive(e) != null;
             e.Effects = canDrop ? DragDropEffects.Copy : DragDropEffects.None;
             e.Handled = true;
 
@@ -484,7 +581,7 @@ namespace ReduxInstaller
             DropOverlay.Visibility = Visibility.Collapsed;
 
             var file = GetDroppedArchive(e);
-            if (file == null || _coordinator.IsBusy) return;
+            if (file == null || _coordinator.IsBusy || _onboardingActive) return;
 
             e.Handled = true;
             Activate();
@@ -647,6 +744,35 @@ namespace ReduxInstaller
                     SaveShot(Path.Combine(folder, name + ".png"));
                 }
 
+                if (script.Contains("onboarding") && OnboardingLayer.Content is OnboardingView wizard)
+                {
+                    await Shot("50-onboarding-1", 2500);
+                    wizard.ShowStep(1);
+                    await Shot("51-onboarding-2", 900);
+                    wizard.ShowStep(2);
+                    await Shot("52-onboarding-3", 900);
+                    wizard.ShowStep(2);
+                    wizard.FinishForTest();
+                    await Shot("53-after-onboarding", 2800);
+                }
+
+                if (script.Contains("features"))
+                {
+                    Navigate(PageId.Install, InstallTab.Library);
+                    await Shot("60-library", 1200);
+                    Navigate(PageId.Install, InstallTab.Catalog);
+                    await Task.Delay(2600);
+                    (PageHost.Content as InstallView)?.SearchForTest("nat");
+                    await Shot("61-catalog-search", 900);
+                    Navigate(PageId.Optimizer);
+                    (PageHost.Content as OptimizerView)?.OpenCustomForTest();
+                    await Shot("62-optimizer-custom", 1500);
+                    Navigate(PageId.Settings);
+                    await Shot("63-settings", 900);
+                    Navigate(PageId.Manage);
+                    await Shot("64-manage", 900);
+                }
+
                 if (script.Contains("pages"))
                 {
                     await Shot("01-home");
@@ -694,8 +820,8 @@ namespace ReduxInstaller
                 {
                     Navigate(PageId.Install, InstallTab.File);
                     var task = _coordinator.InstallFromFileAsync(archive);
-                    await Shot("10-install-progress-a", 250);
-                    await Shot("10-install-progress-b", 450);
+                    await Shot("10-install-progress-a", 40);
+                    await Shot("10-install-progress-b", 90);
                     await Settle(task, "10-install");
                     await Shot("11-install-done", 900);
                     _coordinator.Dismiss();
@@ -711,6 +837,36 @@ namespace ReduxInstaller
                     CompleteDialog(DialogChoice.Primary);
                     await Settle(remove, "14-remove");
                     await Shot("15-manage-removed", 900);
+                }
+
+                if (script.Contains("repair") && inSandbox && LibraryService.Instance.Entries.FirstOrDefault() is { } cachedArchive)
+                {
+                    Navigate(PageId.Install, InstallTab.Library);
+                    await Settle(_coordinator.InstallFromLibraryAsync(cachedArchive), "70-library-install");
+                    await Shot("70-library-install-done", 900);
+                    _coordinator.Dismiss();
+
+                    // Simulate a game update: one mod file is overwritten, another one disappears.
+                    var installed = ModInstallService.Instance.LoadManifest(sandbox)!.Files;
+                    File.WriteAllText(Path.Combine(sandbox!, installed[0].Path), "overwritten by a game update");
+                    File.Delete(Path.Combine(sandbox!, installed[^1].Path));
+                    await AppState.Instance.RefreshAsync();
+                    Navigate(PageId.Manage);
+                    await Shot("71-manage-damaged", 1200);
+
+                    Navigate(PageId.Install, InstallTab.Library);
+                    await Settle(_coordinator.RepairAsync(), "72-repair");
+                    await Shot("72-repair-done", 900);
+                    _coordinator.Dismiss();
+                    Navigate(PageId.Manage);
+                    await Shot("73-manage-repaired", 1200);
+
+                    var removal = _coordinator.RemoveAsync();
+                    await Task.Delay(900);
+                    CompleteDialog(DialogChoice.Primary);
+                    await Settle(removal, "74-remove");
+                    await Shot("74-removed", 900);
+                    _coordinator.Dismiss();
                 }
 
                 if (script.Contains("themes"))

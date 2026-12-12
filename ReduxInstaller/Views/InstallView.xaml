@@ -32,18 +32,36 @@
                         </LinearGradientBrush>
                     </Border.Background>
                 </Border>
-                <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="14" CornerRadius="9" Padding="10,5"
-                        Background="{DynamicResource AccentGradient}"
-                        Visibility="{Binding HasBadge, Converter={StaticResource BoolToVis}}">
-                    <TextBlock Text="{Binding Badge}" FontSize="11" FontWeight="Bold" Foreground="White"/>
-                </Border>
-                <Border HorizontalAlignment="Right" VerticalAlignment="Top" Margin="14" CornerRadius="9" Padding="10,5"
-                        Background="#D9101016" Visibility="{Binding IsInstalled, Converter={StaticResource BoolToVis}}">
-                    <StackPanel Orientation="Horizontal">
-                        <Path Data="{StaticResource IconCheckCircle}" Fill="{StaticResource SuccessBrush}" Stretch="Uniform" Width="12" Height="12"/>
-                        <TextBlock Text="{u:Loc ModInstalledBadge}" FontSize="11" FontWeight="Bold" Foreground="{StaticResource SuccessBrush}" Margin="6,0,0,0"/>
-                    </StackPanel>
-                </Border>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="14">
+                    <Border CornerRadius="9" Padding="10,5" Margin="0,0,6,0" Background="{DynamicResource AccentGradient}"
+                            Visibility="{Binding HasBadge, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Text="{Binding Badge}" FontSize="11" FontWeight="Bold" Foreground="White"/>
+                    </Border>
+                    <Border CornerRadius="9" Padding="9,5" Background="White"
+                            Visibility="{Binding IsNew, Converter={StaticResource BoolToVis}}">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="{StaticResource IconSparkle}" Fill="#17171C" Stretch="Uniform" Width="11" Height="11"/>
+                            <TextBlock Text="{u:Loc ModNewBadge}" FontSize="11" FontWeight="Bold" Foreground="#17171C" Margin="5,0,0,0"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+                <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Margin="14">
+                    <Border CornerRadius="9" Padding="10,5" Margin="0,0,0,6" HorizontalAlignment="Right"
+                            Background="#D9101016" Visibility="{Binding IsInstalled, Converter={StaticResource BoolToVis}}">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="{StaticResource IconCheckCircle}" Fill="{StaticResource SuccessBrush}" Stretch="Uniform" Width="12" Height="12"/>
+                            <TextBlock Text="{u:Loc ModInstalledBadge}" FontSize="11" FontWeight="Bold" Foreground="{StaticResource SuccessBrush}" Margin="6,0,0,0"/>
+                        </StackPanel>
+                    </Border>
+                    <Border CornerRadius="9" Padding="10,5" HorizontalAlignment="Right"
+                            Background="#D9101016" Visibility="{Binding IsDownloaded, Converter={StaticResource BoolToVis}}"
+                            ToolTip="{u:Loc ModDownloadedHint}">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="{StaticResource IconArchive}" Fill="White" Stretch="Uniform" Width="11" Height="11"/>
+                            <TextBlock Text="{u:Loc ModDownloadedBadge}" FontSize="11" FontWeight="Bold" Foreground="White" Margin="6,0,0,0"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
                 <Border HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="14" CornerRadius="9" Padding="9,5"
                         Background="#B3101016" Visibility="{Binding HasVideo, Converter={StaticResource BoolToVis}}">
                     <StackPanel Orientation="Horizontal">
@@ -150,6 +168,8 @@
                                          u:Ui.Icon="{StaticResource IconLink}" Content="{u:Loc TabLink}" Click="Tab_Click"/>
                             <RadioButton x:Name="TabFile" Style="{StaticResource SegmentItem}" GroupName="InstallTabs"
                                          u:Ui.Icon="{StaticResource IconFile}" Content="{u:Loc TabFile}" Click="Tab_Click"/>
+                            <RadioButton x:Name="TabLibrary" Style="{StaticResource SegmentItem}" GroupName="InstallTabs"
+                                         u:Ui.Icon="{StaticResource IconArchive}" Content="{u:Loc TabLibrary}" Click="Tab_Click"/>
                         </StackPanel>
                     </Border>
                 </Grid>
@@ -168,6 +188,45 @@
                             <Button x:Name="RefreshButton" Style="{StaticResource BtnGhost}" u:Ui.Icon="{StaticResource IconRefresh}" u:Ui.IconSize="14"
                                     Content="{u:Loc ActionRefresh}" HorizontalAlignment="Right" Click="Refresh_Click"/>
                         </Grid>
+
+                        <!-- Search / sort / authors -->
+                        <Grid x:Name="CatalogTools" Margin="0,4,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid>
+                                <TextBox x:Name="SearchBox" Style="{StaticResource Input}" Height="42" Padding="38,0,34,0"
+                                         u:Ui.Placeholder="{u:Loc CatalogSearch}" TextChanged="Search_Changed"/>
+                                <Path Data="{StaticResource IconSearch}" Fill="{StaticResource TextMutedBrush}" Stretch="Uniform" Width="15" Height="15"
+                                      HorizontalAlignment="Left" VerticalAlignment="Center" Margin="14,0,0,0" IsHitTestVisible="False"/>
+                                <Button x:Name="SearchClear" Style="{StaticResource BtnIcon}" u:Ui.Icon="{StaticResource IconClose}" u:Ui.IconSize="9"
+                                        Width="26" Height="26" Background="Transparent" HorizontalAlignment="Right" Margin="0,0,8,0"
+                                        Visibility="Collapsed" Click="SearchClear_Click"/>
+                            </Grid>
+                            <Border Grid.Column="1" Style="{StaticResource SegmentHost}" VerticalAlignment="Center" Margin="12,0,0,0">
+                                <StackPanel Orientation="Horizontal">
+                                    <RadioButton x:Name="SortDefault" Style="{StaticResource SegmentItem}" GroupName="CatalogSort" IsChecked="True"
+                                                 Content="{u:Loc SortDefault}" Click="Sort_Click"/>
+                                    <RadioButton x:Name="SortName" Style="{StaticResource SegmentItem}" GroupName="CatalogSort"
+                                                 Content="{u:Loc SortName}" Click="Sort_Click"/>
+                                    <RadioButton x:Name="SortSize" Style="{StaticResource SegmentItem}" GroupName="CatalogSort"
+                                                 Content="{u:Loc SortSize}" Click="Sort_Click"/>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                        <WrapPanel x:Name="AuthorChips" Margin="0,0,0,8" Visibility="Collapsed"/>
+
+                        <Border x:Name="CatalogNoResults" Style="{StaticResource Card}" Padding="36" Visibility="Collapsed">
+                            <StackPanel HorizontalAlignment="Center">
+                                <Border Style="{StaticResource IconTile}" Width="56" Height="56" CornerRadius="17">
+                                    <Path Data="{StaticResource IconSearch}" Style="{StaticResource IconPath}" Width="24" Height="24"/>
+                                </Border>
+                                <TextBlock Text="{u:Loc CatalogNoResultsTitle}" Style="{StaticResource H2}" HorizontalAlignment="Center" Margin="0,16,0,0"/>
+                                <TextBlock Text="{u:Loc CatalogNoResultsText}" Style="{StaticResource Body}" TextAlignment="Center" MaxWidth="420" Margin="0,6,0,0"/>
+                                <Button Style="{StaticResource BtnSecondary}" Content="{u:Loc CatalogResetFilters}" HorizontalAlignment="Center" Margin="0,16,0,0" Click="ResetFilters_Click"/>
+                            </StackPanel>
+                        </Border>
 
                         <Border x:Name="CatalogLoading" Style="{StaticResource Card}" Padding="40" Visibility="Collapsed">
                             <StackPanel HorizontalAlignment="Center">
@@ -194,6 +253,32 @@
                                 </ItemsPanelTemplate>
                             </ItemsControl.ItemsPanel>
                         </ItemsControl>
+                    </StackPanel>
+
+                    <!-- ============ Library ============ -->
+                    <StackPanel x:Name="LibraryPanel" Visibility="Collapsed">
+                        <Border x:Name="LibraryEmpty" Style="{StaticResource Card}" Padding="40" CornerRadius="22" Visibility="Collapsed">
+                            <StackPanel HorizontalAlignment="Center">
+                                <Border Style="{StaticResource IconTile}" Width="60" Height="60" CornerRadius="18">
+                                    <Path Data="{StaticResource IconArchive}" Style="{StaticResource IconPath}" Width="26" Height="26"/>
+                                </Border>
+                                <TextBlock Text="{u:Loc LibraryEmptyTitle}" Style="{StaticResource H2}" HorizontalAlignment="Center" Margin="0,18,0,0"/>
+                                <TextBlock x:Name="LibraryEmptyText" Style="{StaticResource Body}" TextAlignment="Center" MaxWidth="460" Margin="0,6,0,0"/>
+                            </StackPanel>
+                        </Border>
+                        <Border x:Name="LibraryCard" Style="{StaticResource Card}" CornerRadius="22" Visibility="Collapsed">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,14">
+                                    <StackPanel>
+                                        <TextBlock Text="{u:Loc LibraryTitle}" Style="{StaticResource H2}"/>
+                                        <TextBlock x:Name="LibrarySummary" Style="{StaticResource Body}" FontSize="13" Margin="0,3,0,0"/>
+                                    </StackPanel>
+                                    <Button Style="{StaticResource BtnGhost}" u:Ui.Icon="{StaticResource IconOpenNew}" u:Ui.IconSize="14"
+                                            Content="{u:Loc LibraryOpenFolder}" HorizontalAlignment="Right" VerticalAlignment="Top" Click="LibraryOpen_Click"/>
+                                </Grid>
+                                <StackPanel x:Name="LibraryList"/>
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
 
                     <!-- ============ Link ============ -->

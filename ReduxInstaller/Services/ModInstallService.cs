@@ -285,7 +285,8 @@ namespace ReduxInstaller.Services
             string gtaPath,
             InstalledPackage package,
             IProgress<InstallProgress>? progress,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            bool repair = false)
         {
             if (!Directory.Exists(gtaPath))
             {
@@ -371,6 +372,17 @@ namespace ReduxInstaller.Services
                     if (known.TryGetValue(file.RelativePath, out var existing))
                     {
                         // Already ours (re-install / second mod over the first): the original is safe in the backup.
+                        if (repair && File.Exists(target) && !IsIntact(existing, target))
+                        {
+                            // The game replaced this file after the installation (an update): its new version
+                            // is the original worth keeping, the one saved earlier is stale.
+                            var backup = Path.Combine(backupRoot, file.RelativePath);
+                            Directory.CreateDirectory(Path.GetDirectoryName(backup)!);
+                            ClearReadOnly(target);
+                            File.Move(target, backup, overwrite: true);
+                            existing.Action = ManifestActions.Replaced;
+                        }
+
                         ReplaceFile(temp, target);
                         Stamp(existing, target);
                     }
@@ -413,7 +425,7 @@ namespace ReduxInstaller.Services
                 package.InstalledAtUtc = DateTime.UtcNow;
                 package.FileCount = filesDone;
                 package.TotalBytes = bytesDone;
-                manifest.Packages.Add(package);
+                if (!repair) manifest.Packages.Add(package);
                 manifest.AppVersion = typeof(ModInstallService).Assembly.GetName().Version?.ToString(3);
                 SaveManifest(gtaPath, manifest);
 
@@ -431,6 +443,39 @@ namespace ReduxInstaller.Services
                 Rollback(gtaPath, manifest, sessionNew, progress);
                 throw;
             }
+        }
+
+        /// <summary>
+        /// Narrows a plan down to the files of the installed mod that are missing or were changed
+        /// (typically by a game update), so "repair" only rewrites what is actually broken.
+        /// </summary>
+        public InstallPlan FilterForRepair(InstallPlan plan, string gtaPath)
+        {
+            var manifest = LoadManifest(gtaPath)
+                           ?? throw new InstallException(InstallError.NotInstalled, "Nothing is installed");
+            var known = manifest.Files.ToDictionary(f => f.Path, StringComparer.OrdinalIgnoreCase);
+
+            var damaged = plan.Files.Where(file =>
+            {
+                if (!known.TryGetValue(file.RelativePath, out var record)) return false;
+                var target = Path.Combine(gtaPath, file.RelativePath);
+                return !File.Exists(target) || !IsIntact(record, target);
+            }).ToList();
+
+            return new InstallPlan
+            {
+                ArchivePath = plan.ArchivePath,
+                Format = plan.Format,
+                RootPrefix = plan.RootPrefix,
+                LooksLikeGtaMod = plan.LooksLikeGtaMod,
+                Variants = plan.Variants,
+                Files = damaged,
+                TotalBytes = damaged.Sum(f => f.Size),
+                ReplaceCount = damaged.Count,
+                NewCount = 0,
+                SkippedCount = plan.SkippedCount,
+                ProtectedCount = plan.ProtectedCount
+            };
         }
 
         private void Rollback(string gtaPath, InstallManifest manifest, List<ManifestFile> sessionNew, IProgress<InstallProgress>? progress)

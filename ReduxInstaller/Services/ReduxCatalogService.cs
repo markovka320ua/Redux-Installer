@@ -41,7 +41,7 @@ namespace ReduxInstaller.Services
         private ReduxCatalogService()
         {
             _http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
-            _http.DefaultRequestHeaders.UserAgent.ParseAdd("ReduxInstaller/4.0");
+            _http.DefaultRequestHeaders.UserAgent.ParseAdd("ReduxInstaller/4.1");
         }
 
         public async Task<IReadOnlyList<ReduxModItem>> GetModsAsync(bool forceRefresh = false)
@@ -57,7 +57,7 @@ namespace ReduxInstaller.Services
                 {
                     TryWriteCache(json);
                     Source = CatalogSource.Online;
-                    return _mods = mods;
+                    return _mods = Track(mods);
                 }
             }
             catch (Exception ex)
@@ -69,12 +69,88 @@ namespace ReduxInstaller.Services
             if (cached.Count > 0)
             {
                 Source = CatalogSource.Cache;
-                return _mods = cached;
+                return _mods = Track(cached);
             }
 
             Source = CatalogSource.BuiltIn;
-            return _mods = ReadEmbedded();
+            return _mods = Track(ReadEmbedded());
         }
+
+        #region "New in the catalog"
+
+        /// <summary>Raised when <see cref="HasUnseen"/> changes (drives the dot in the sidebar).</summary>
+        public event EventHandler? UnseenChanged;
+
+        /// <summary>The catalog has entries the user has not looked at yet.</summary>
+        public bool HasUnseen { get; private set; }
+
+        public IReadOnlyList<ReduxModItem> NewMods => _mods.Where(m => m.IsNew).ToList();
+
+        /// <summary>Flags the entries that were not in the catalog the last time the user opened it.</summary>
+        private List<ReduxModItem> Track(List<ReduxModItem> mods)
+        {
+            try
+            {
+                var settings = SettingsService.Instance.Settings;
+                if (!settings.SeenModsInitialized)
+                {
+                    // First start: everything is "known", otherwise the whole catalog would be marked as new.
+                    settings.SeenMods = mods.Select(m => m.Key).ToList();
+                    settings.SeenModsInitialized = true;
+                    SettingsService.Instance.SaveSettings();
+                }
+                else
+                {
+                    var seen = new HashSet<string>(settings.SeenMods, StringComparer.OrdinalIgnoreCase);
+                    foreach (var mod in mods) mod.IsNew = !seen.Contains(mod.Key);
+                }
+
+                var library = LibraryService.Instance;
+                foreach (var mod in mods) mod.IsDownloaded = library.Find(mod.DownloadUrl) != null;
+
+                SetUnseen(mods.Any(m => m.IsNew));
+            }
+            catch (Exception ex)
+            {
+                LoggingService.Instance.Debug("Catalog: failed to track new entries", ex);
+            }
+
+            return mods;
+        }
+
+        /// <summary>The user is looking at the catalog: remember everything in it.</summary>
+        public void MarkAllSeen()
+        {
+            if (_mods.Count == 0) return;
+
+            var settings = SettingsService.Instance.Settings;
+            var seen = new HashSet<string>(settings.SeenMods, StringComparer.OrdinalIgnoreCase);
+            var before = seen.Count;
+            foreach (var mod in _mods) seen.Add(mod.Key);
+
+            if (seen.Count != before)
+            {
+                settings.SeenMods = seen.ToList();
+                SettingsService.Instance.SaveSettings();
+            }
+
+            SetUnseen(false);
+        }
+
+        public void RefreshDownloadedFlags()
+        {
+            var library = LibraryService.Instance;
+            foreach (var mod in _mods) mod.IsDownloaded = library.Find(mod.DownloadUrl) != null;
+        }
+
+        private void SetUnseen(bool value)
+        {
+            if (HasUnseen == value) return;
+            HasUnseen = value;
+            UnseenChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        #endregion
 
         private static List<ReduxModItem> Parse(string json)
         {

@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -37,6 +38,10 @@ namespace ReduxInstaller.Services
 
         [JsonPropertyName("size")]
         public long Size { get; set; }
+
+        /// <summary>"sha256:…" — GitHub publishes it for every release asset.</summary>
+        [JsonPropertyName("digest")]
+        public string? Digest { get; set; }
     }
 
     public sealed class UpdateCheckResult
@@ -48,6 +53,7 @@ namespace ReduxInstaller.Services
         public string? DownloadUrl { get; set; }
         public string? AssetName { get; set; }
         public long AssetSize { get; set; }
+        public string? AssetDigest { get; set; }
         public string? ReleasePageUrl { get; set; }
         public string? Notes { get; set; }
     }
@@ -81,7 +87,7 @@ namespace ReduxInstaller.Services
         public string GetCurrentVersion()
         {
             var version = Assembly.GetExecutingAssembly().GetName().Version;
-            return version != null ? $"{version.Major}.{version.Minor}.{version.Build}" : "4.0.0";
+            return version != null ? $"{version.Major}.{version.Minor}.{version.Build}" : "4.1.0";
         }
 
         public async Task<UpdateCheckResult> CheckForUpdatesAsync()
@@ -128,6 +134,7 @@ namespace ReduxInstaller.Services
                         result.DownloadUrl = asset.BrowserDownloadUrl;
                         result.AssetName = asset.Name;
                         result.AssetSize = asset.Size;
+                        result.AssetDigest = asset.Digest;
                     }
                 }
 
@@ -164,6 +171,21 @@ namespace ReduxInstaller.Services
         }
 
         /// <summary>
+        /// True when this process is the published single-file exe that can replace itself
+        /// (false for "dotnet run" and for development builds, which sit next to ReduxInstaller.dll).
+        /// </summary>
+        public bool CanSelfUpdate
+        {
+            get
+            {
+                var exe = Environment.ProcessPath;
+                if (string.IsNullOrEmpty(exe) || !File.Exists(exe)) return false;
+                if (!string.Equals(Path.GetFileName(exe), ExeName, StringComparison.OrdinalIgnoreCase)) return false;
+                return !File.Exists(Path.ChangeExtension(exe, ".dll"));
+            }
+        }
+
+        /// <summary>
         /// Downloads the release and swaps the running exe. Returns false when the update could not be applied
         /// (the caller then opens the release page instead).
         /// </summary>
@@ -178,44 +200,17 @@ namespace ReduxInstaller.Services
             var workDir = Path.Combine(AppPaths.Temp, "update");
             try
             {
-                if (Directory.Exists(workDir)) Directory.Delete(workDir, true);
-                Directory.CreateDirectory(workDir);
-
-                var downloaded = Path.Combine(workDir, Path.GetFileName(update.AssetName));
-                await DownloadAsync(update.DownloadUrl, downloaded, progress, cancellationToken);
-
-                string newExe;
-                if (downloaded.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                // Already downloaded in the background: nothing to wait for.
+                var newExe = GetStagedExe(update.LatestVersion);
+                if (newExe == null)
                 {
-                    newExe = Path.Combine(workDir, ExeName);
-                    using var zip = ZipFile.OpenRead(downloaded);
-                    var entry = zip.Entries.FirstOrDefault(e => string.Equals(e.Name, ExeName, StringComparison.OrdinalIgnoreCase));
-                    if (entry == null) return false;
-                    entry.ExtractToFile(newExe, true);
-                }
-                else
-                {
-                    newExe = downloaded;
+                    if (Directory.Exists(workDir)) Directory.Delete(workDir, true);
+                    Directory.CreateDirectory(workDir);
+                    newExe = await FetchExeAsync(update, workDir, progress, cancellationToken);
+                    if (newExe == null) return false;
                 }
 
-                if (new FileInfo(newExe).Length < 1024 * 1024) return false; // obviously not our exe
-
-                // A running exe cannot be overwritten, but it can be renamed.
-                var oldExe = currentExe + OldSuffix;
-                if (File.Exists(oldExe)) File.Delete(oldExe);
-                File.Move(currentExe, oldExe);
-
-                try
-                {
-                    File.Copy(newExe, currentExe, true);
-                }
-                catch
-                {
-                    File.Move(oldExe, currentExe); // put everything back
-                    throw;
-                }
-
-                Process.Start(new ProcessStartInfo(currentExe) { UseShellExecute = true, Arguments = App.RestartArgument });
+                SwapAndRestart(currentExe, newExe);
                 System.Windows.Application.Current.Shutdown();
                 return true;
             }
@@ -229,6 +224,183 @@ namespace ReduxInstaller.Services
                 return false;
             }
         }
+
+        /// <summary>Downloads the release asset into <paramref name="workDir"/> and returns the path of the new exe (null: not usable).</summary>
+        private async Task<string?> FetchExeAsync(UpdateCheckResult update, string workDir, IProgress<double>? progress, CancellationToken cancellationToken)
+        {
+            var downloaded = Path.Combine(workDir, Path.GetFileName(update.AssetName!));
+            await DownloadAsync(update.DownloadUrl!, downloaded, progress, cancellationToken);
+
+            if (!await MatchesDigestAsync(downloaded, update.AssetDigest, cancellationToken))
+            {
+                LoggingService.Instance.Error($"Update: the checksum of {update.AssetName} does not match the release");
+                File.Delete(downloaded);
+                return null;
+            }
+
+            string newExe;
+            if (downloaded.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+            {
+                newExe = Path.Combine(workDir, ExeName);
+                using (var zip = ZipFile.OpenRead(downloaded))
+                {
+                    var entry = zip.Entries.FirstOrDefault(e => string.Equals(e.Name, ExeName, StringComparison.OrdinalIgnoreCase));
+                    if (entry == null) return null;
+                    entry.ExtractToFile(newExe, true);
+                }
+
+                File.Delete(downloaded);
+            }
+            else
+            {
+                newExe = downloaded;
+            }
+
+            return new FileInfo(newExe).Length < 1024 * 1024 ? null : newExe; // smaller than that is obviously not our exe
+        }
+
+        /// <summary>GitHub's "sha256:…" digest of the asset. No digest in the response: nothing to compare with.</summary>
+        private static async Task<bool> MatchesDigestAsync(string file, string? digest, CancellationToken cancellationToken)
+        {
+            const string prefix = "sha256:";
+            if (string.IsNullOrWhiteSpace(digest) || !digest.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return true;
+
+            await using var stream = File.OpenRead(file);
+            var hash = Convert.ToHexString(await SHA256.HashDataAsync(stream, cancellationToken));
+            return string.Equals(hash, digest[prefix.Length..].Trim(), StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>A running exe cannot be overwritten, but it can be renamed: the new one takes its name and is started.</summary>
+        private static void SwapAndRestart(string currentExe, string newExe)
+        {
+            var oldExe = currentExe + OldSuffix;
+            if (File.Exists(oldExe)) File.Delete(oldExe);
+            File.Move(currentExe, oldExe);
+
+            try
+            {
+                File.Copy(newExe, currentExe, true);
+            }
+            catch
+            {
+                File.Move(oldExe, currentExe); // put everything back
+                throw;
+            }
+
+            Process.Start(new ProcessStartInfo(currentExe) { UseShellExecute = true, Arguments = App.RestartArgument });
+        }
+
+        #region Silent update (download now, swap on the next start)
+
+        private static string PendingDir => Path.Combine(AppPaths.Cache, "pending-update");
+        private static string PendingVersionFile => Path.Combine(PendingDir, "version.txt");
+        private static string PendingFailedFile => Path.Combine(PendingDir, "failed.txt");
+        private static string PendingExe => Path.Combine(PendingDir, ExeName);
+
+        /// <summary>Version of the update that is downloaded and waiting for the next start (null: none).</summary>
+        public string? StagedVersion
+        {
+            get
+            {
+                try
+                {
+                    if (!File.Exists(PendingVersionFile) || !File.Exists(PendingExe)) return null;
+                    var version = File.ReadAllText(PendingVersionFile).Trim();
+                    return version.Length > 0 ? version : null;
+                }
+                catch
+                {
+                    return null;
+                }
+            }
+        }
+
+        private string? GetStagedExe(string? version)
+            => version != null && string.Equals(StagedVersion, version, StringComparison.OrdinalIgnoreCase) ? PendingExe : null;
+
+        /// <summary>
+        /// Downloads the update in the background. Nothing is replaced while the app is running:
+        /// the new exe waits in the cache and is swapped in by <see cref="TryApplyPendingOnStartup"/>.
+        /// </summary>
+        public async Task<bool> StageUpdateAsync(UpdateCheckResult update, CancellationToken cancellationToken = default)
+        {
+            if (!update.HasUpdate || string.IsNullOrEmpty(update.DownloadUrl) || string.IsNullOrEmpty(update.AssetName)) return false;
+            if (string.IsNullOrEmpty(update.LatestVersion) || !CanSelfUpdate) return false;
+
+            try
+            {
+                if (GetStagedExe(update.LatestVersion) != null) return true;
+
+                // This version could not be applied last time (e.g. a read-only folder): do not download it on every start.
+                if (File.Exists(PendingFailedFile) && File.ReadAllText(PendingFailedFile).Trim() == update.LatestVersion) return false;
+
+                if (Directory.Exists(PendingDir)) Directory.Delete(PendingDir, true);
+                Directory.CreateDirectory(PendingDir);
+
+                var exe = await FetchExeAsync(update, PendingDir, null, cancellationToken);
+                if (exe == null) return false;
+                if (!string.Equals(exe, PendingExe, StringComparison.OrdinalIgnoreCase)) File.Move(exe, PendingExe, true);
+
+                // Written last: its presence means the download is complete.
+                await File.WriteAllTextAsync(PendingVersionFile, update.LatestVersion, cancellationToken);
+                LoggingService.Instance.Info($"Update {update.LatestVersion} is downloaded and will be installed on the next start");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                LoggingService.Instance.Warning("Failed to download the update in the background", ex);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Called before the window is created. Returns true when the new version has been started
+        /// and this process must exit.
+        /// </summary>
+        public bool TryApplyPendingOnStartup(bool isRestart)
+        {
+            try
+            {
+                var staged = StagedVersion;
+                if (staged == null) return false;
+
+                // After a restart the pending update has just been applied (or the new exe reports an
+                // unexpected version): either way never try twice, that would be an endless loop.
+                var newer = Version.TryParse(Pad(staged), out var stagedVersion)
+                            && Version.TryParse(Pad(GetCurrentVersion()), out var currentVersion)
+                            && stagedVersion > currentVersion;
+                if (isRestart || !newer || !SettingsService.Instance.AutoUpdate)
+                {
+                    Directory.Delete(PendingDir, true);
+                    return false;
+                }
+
+                var currentExe = Environment.ProcessPath;
+                if (!CanSelfUpdate || string.IsNullOrEmpty(currentExe)) return false;
+
+                try
+                {
+                    SwapAndRestart(currentExe, PendingExe);
+                    LoggingService.Instance.Info($"Update {staged} installed, restarting");
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    LoggingService.Instance.Warning($"Failed to install the downloaded update {staged}", ex);
+                    File.Delete(PendingExe);
+                    File.Delete(PendingVersionFile);
+                    File.WriteAllText(PendingFailedFile, staged);
+                    return false;
+                }
+            }
+            catch (Exception ex)
+            {
+                LoggingService.Instance.Debug("Pending update check failed", ex);
+                return false;
+            }
+        }
+
+        #endregion
 
         private async Task DownloadAsync(string url, string destination, IProgress<double>? progress, CancellationToken cancellationToken)
         {

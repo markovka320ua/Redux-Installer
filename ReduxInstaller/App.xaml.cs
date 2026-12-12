@@ -36,6 +36,13 @@ namespace ReduxInstaller
 
             LoggingService.Instance.Info($"Redux Installer {UpdateService.Instance.GetCurrentVersion()} starting");
 
+            // An update downloaded during the previous session: swap the exe before anything is shown.
+            if (UpdateService.Instance.TryApplyPendingOnStartup(e.Args.Contains(RestartArgument)))
+            {
+                Shutdown();
+                return;
+            }
+
             ThemeService.Apply(SettingsService.Instance.GetAccentTheme());
             UpdateService.Instance.CleanupAfterUpdate();
             CleanupTemp();

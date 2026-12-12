@@ -487,6 +487,140 @@ try
     }
 
     // ------------------------------------------------------------------
+    Section("Custom FPS preset");
+    {
+        var docs = Path.Combine(work, "docs-custom");
+        var settings = Path.Combine(docs, "Rockstar Games", "GTA V", "settings.xml");
+        var original =
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n<Settings>\r\n  <graphics>\r\n" +
+            "    <ShadowQuality value=\"3\" />\r\n    <MSAA value=\"4\" />\r\n    <MSAAFragments value=\"4\" />\r\n" +
+            "    <CityDensity value=\"0.900000\" />\r\n    <PedVarietyMultiplier value=\"1.000000\" />\r\n" +
+            "    <GrassQuality value=\"3\" />\r\n  </graphics>\r\n  <video>\r\n    <ScreenWidth value=\"1920\" />\r\n  </video>\r\n</Settings>\r\n";
+        Write(settings, original);
+
+        var optimizer = new FpsOptimizerService(docs);
+        var current = optimizer.ReadCurrent();
+        Check(current["MSAA"] == "4" && current["CityDensity"] == "0.900000" && !current.ContainsKey("ScreenWidth"), "current values read from settings.xml");
+
+        var density = FpsOptimizerService.CustomOptions.First(o => o.Key == "CityDensity");
+        Check(FpsOptimizerService.IndexOfValue(density, "0.900000", 0) == 4, "0.9 snaps to the nearest step (100%)");
+        Check(FpsOptimizerService.IndexOfValue(density, "garbage", 2) == 2, "unreadable value falls back");
+
+        var expanded = FpsOptimizerService.ExpandCustom(new Dictionary<string, string>
+        {
+            ["MSAA"] = "0", ["CityDensity"] = "0.250000", ["ShadowQuality"] = "99", ["Unknown"] = "1"
+        });
+        Check(expanded["PedVarietyMultiplier"] == "0.250000" && expanded["MSAAFragments"] == "0", "linked values follow the option");
+        Check(!expanded.ContainsKey("ShadowQuality") && !expanded.ContainsKey("Unknown"), "values outside the option's range are ignored");
+
+        var result = optimizer.ApplyCustom(new Dictionary<string, string> { ["MSAA"] = "0", ["CityDensity"] = "0.250000", ["GrassQuality"] = "3" });
+        var text = Read(settings);
+        Check(text.Contains("<MSAA value=\"0\" />") && text.Contains("<MSAAFragments value=\"0\" />") &&
+              text.Contains("<CityDensity value=\"0.250000\" />") && text.Contains("<PedVarietyMultiplier value=\"0.250000\" />"),
+            "custom values written");
+        Check(text.Contains("<ShadowQuality value=\"3\" />") && text.Contains("<ScreenWidth value=\"1920\" />"), "options that were not chosen stay as they were");
+        Check(result.ValuesChanged == 4, $"only real changes are counted (got {result.ValuesChanged})");
+        Check(optimizer.Restore() == 1 && Read(settings) == original, "restore brings the exact original back");
+    }
+
+    // ------------------------------------------------------------------
+    Section("Repair after a game update");
+    {
+        var gta = NewGame("gta-repair");
+        var zip = MakeZip("repair.zip",
+            ("Pack/update/update.rpf", "MOD-UPDATE"),
+            ("Pack/common.rpf", "MOD-COMMON"),
+            ("Pack/x64/audio/sfx/WEAPONS_PLAYER.rpf", "MOD-WEAPONS"),
+            ("Pack/reshade-shaders/a.fx", "MOD-FX"));
+        var package = new InstalledPackage { Name = "Pack", Version = "1" };
+        engine.Install(engine.Analyze(zip, gta), gta, package, null, CancellationToken.None);
+
+        Check(engine.FilterForRepair(engine.Analyze(zip, gta), gta).Files.Count == 0, "healthy install: nothing to repair");
+
+        // A game update rewrites one mod file, another one disappears.
+        Write(Path.Combine(gta, "update", "update.rpf"), "GAME-UPDATE-V2");
+        File.Delete(Path.Combine(gta, "reshade-shaders", "a.fx"));
+
+        var health = engine.GetHealth(gta, engine.LoadManifest(gta)!);
+        Check(health.Changed == 1 && health.Missing == 1, $"health: 1 changed, 1 missing (got {health.Changed}/{health.Missing})");
+
+        var repair = engine.FilterForRepair(engine.Analyze(zip, gta), gta);
+        Check(repair.Files.Count == 2, $"repair plan has only the 2 damaged files (got {repair.Files.Count})");
+
+        engine.Install(repair, gta, package, null, CancellationToken.None, repair: true);
+        Check(Read(Path.Combine(gta, "update", "update.rpf")) == "MOD-UPDATE" && Read(Path.Combine(gta, "reshade-shaders", "a.fx")) == "MOD-FX", "damaged files are back");
+        Check(Read(Path.Combine(gta, "common.rpf")) == "MOD-COMMON", "healthy mod file untouched");
+
+        var manifest = engine.LoadManifest(gta)!;
+        Check(engine.GetHealth(gta, manifest).IsHealthy, "healthy after the repair");
+        Check(manifest.Packages.Count == 1 && manifest.Files.Count == 4, $"manifest: still 1 package / 4 files (got {manifest.Packages.Count}/{manifest.Files.Count})");
+        Check(manifest.AddedCount == 1 && manifest.ReplacedCount == 3, "added / replaced kinds are preserved");
+
+        engine.Uninstall(gta, restoreChangedFiles: false, null);
+        Check(Read(Path.Combine(gta, "update", "update.rpf")) == "GAME-UPDATE-V2", "the file from the game update is the new original");
+        Check(Read(Path.Combine(gta, "common.rpf")) == "ORIGINAL-COMMON" && Read(Path.Combine(gta, "x64", "audio", "sfx", "WEAPONS_PLAYER.rpf")) == "ORIGINAL-WEAPONS", "other originals restored");
+        Check(!File.Exists(Path.Combine(gta, "reshade-shaders", "a.fx")) && !Directory.Exists(Path.Combine(gta, "reshade-shaders")), "added file and its folder removed");
+    }
+
+    // ------------------------------------------------------------------
+    Section("Archive library");
+    {
+        var folder = Path.Combine(work, "library");
+        var library = new LibraryService(folder);
+        Check(library.Entries.Count == 0 && library.Find("https://example.com/a.zip") == null, "empty library");
+
+        var first = MakeZip("lib-a.zip", ("update/update.rpf", "A"));
+        var entry = library.Add(first, "Redux: A/B?", "1.0", "https://example.com/a.zip", "zip");
+        Check(entry != null && !File.Exists(first) && File.Exists(library.GetPath(entry!)), "archive moved into the library");
+        Check(Path.GetDirectoryName(library.GetPath(entry!)) == folder && entry!.FileName.IndexOfAny(Path.GetInvalidFileNameChars()) < 0, "file name is safe");
+        Check(library.Find("https://EXAMPLE.com/a.zip")?.Id == entry.Id, "found by its source");
+
+        var second = MakeZip("lib-a2.zip", ("update/update.rpf", "A-NEWER-VERSION"));
+        var newer = library.Add(second, "Redux A", "1.1", "https://example.com/a.zip", "zip");
+        Check(library.Entries.Count == 1 && library.Entries[0].Version == "1.1" && !File.Exists(library.GetPath(entry)), "a newer download replaces the older one");
+
+        var other = library.Add(MakeZip("lib-b.zip", ("update/update.rpf", "B")), "Redux B", null, "https://example.com/b.zip", "zip");
+        var reloaded = new LibraryService(folder);
+        Check(reloaded.Entries.Count == 2 && reloaded.TotalBytes == library.TotalBytes && reloaded.TotalBytes > 0, "index survives a restart");
+
+        File.Delete(library.GetPath(other!));
+        Check(reloaded.Entries.Count == 1 && reloaded.Find("https://example.com/b.zip") == null, "an entry whose file is gone is not offered");
+
+        library.Remove(newer!);
+        Check(library.Entries.Count == 0 && !File.Exists(library.GetPath(newer!)), "remove deletes the archive");
+
+        library.Add(MakeZip("lib-c.zip", ("update/update.rpf", "C")), "Redux C", "2", "https://example.com/c.zip", "zip");
+        Check(library.Clear() > 0 && library.Entries.Count == 0, "clear frees the space");
+    }
+
+    // ------------------------------------------------------------------
+    Section("Shader cache cleaner");
+    {
+        var root = Path.Combine(work, "localappdata");
+        var locked = Path.Combine(root, "NVIDIA", "DXCache", "busy.bin");
+        Write(Path.Combine(root, "D3DSCache", "abc", "x.bin"), "12345");
+        Write(locked, "1234567890");
+        Write(Path.Combine(root, "NVIDIA", "Other", "keep.txt"), "keep");
+        Write(Path.Combine(root, "Programs", "app.exe"), "keep");
+        File.SetAttributes(Path.Combine(root, "D3DSCache", "abc", "x.bin"), FileAttributes.ReadOnly);
+
+        var cache = new GameCacheService(root);
+        var scan = cache.Scan();
+        Check(scan.Files == 2 && scan.Bytes == 15 && scan.Folders.Count == 2, $"scan: 2 files / 15 bytes (got {scan.Files}/{scan.Bytes})");
+
+        using (File.Open(locked, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            var partial = cache.Clean();
+            Check(partial.Deleted == 1 && partial.Skipped == 1 && partial.FreedBytes == 5, "a file in use is skipped, the rest is deleted");
+        }
+
+        var rest = cache.Clean();
+        Check(rest.Deleted == 1 && rest.Skipped == 0 && cache.Scan().Files == 0, "second pass removes the released file");
+        Check(File.Exists(Path.Combine(root, "NVIDIA", "Other", "keep.txt")) && File.Exists(Path.Combine(root, "Programs", "app.exe")), "nothing outside the cache folders is touched");
+        Check(new GameCacheService(Path.Combine(work, "no-such-root")).Scan().Files == 0, "missing folders are fine");
+    }
+
+    // ------------------------------------------------------------------
     Section("GTA V detection on this PC (informational)");
     {
         var gtaService = new GtaVService();

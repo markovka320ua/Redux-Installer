@@ -1,0 +1,86 @@
+name: Release
+
+# Push a tag like v4.1.0 and this builds the app, runs the engine tests
+# and publishes a GitHub release with the portable zip and the installer.
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Read the version from the tag
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}".TrimStart('v')
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "The tag must look like v4.1.0 (got '${{ github.ref_name }}')" }
+          "VERSION=$version" >> $env:GITHUB_ENV
+
+      - name: Engine tests
+        run: dotnet run -c Release --project tests/EngineSmoke
+
+      - name: Publish
+        shell: pwsh
+        run: >
+          dotnet publish ReduxInstaller -c Release -p:PublishProfile=win-x64
+          "-p:Version=$($env:VERSION)"
+          "-p:AssemblyVersion=$($env:VERSION).0"
+          "-p:FileVersion=$($env:VERSION).0"
+
+      - name: Portable zip
+        shell: pwsh
+        run: |
+          $exe = "ReduxInstaller/bin/Release/net8.0-windows/win-x64/publish/ReduxInstaller.exe"
+          if (-not (Test-Path $exe)) { throw "Publish did not produce $exe" }
+          New-Item -ItemType Directory -Force dist/portable | Out-Null
+          Copy-Item $exe dist/portable/
+          Copy-Item packaging/README.txt dist/portable/
+          Compress-Archive -Path dist/portable/* -DestinationPath "dist/ReduxInstaller-v$($env:VERSION)-Windows-x64.zip"
+          Remove-Item dist/portable -Recurse -Force
+
+      - name: Installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y }
+          & $iscc "/DAppVersion=$($env:VERSION)" packaging\installer.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with code $LASTEXITCODE" }
+
+      - name: Checksums
+        shell: pwsh
+        run: |
+          Get-ChildItem dist -File | Where-Object { $_.Extension -in '.zip', '.exe' } | ForEach-Object {
+            "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
+          } | Set-Content dist/SHA256SUMS.txt
+          Get-Content dist/SHA256SUMS.txt
+
+      - name: Publish the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $files = Get-ChildItem dist -File | ForEach-Object { $_.FullName }
+          $notes = "packaging/release-notes/$tag.md"
+
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            # The release already exists (the job was re-run): refresh its files.
+            gh release upload $tag @files --clobber
+          } elseif (Test-Path $notes) {
+            gh release create $tag @files --title "Redux Installer $($env:VERSION)" --notes-file $notes
+          } else {
+            gh release create $tag @files --title "Redux Installer $($env:VERSION)" --generate-notes
+          }
+          if ($LASTEXITCODE -ne 0) { throw "gh release failed with code $LASTEXITCODE" }

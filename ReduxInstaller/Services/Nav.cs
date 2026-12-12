@@ -17,7 +17,8 @@ namespace ReduxInstaller.Services
     {
         Catalog,
         Link,
-        File
+        File,
+        Library
     }
 
     /// <summary>Lets any view ask the shell to switch pages without knowing about the window.</summary>
@@ -54,10 +55,14 @@ namespace ReduxInstaller.Services
                 return false;
             }
 
+            // Remember every copy that was found: switching between them later is one click.
+            SettingsService.Instance.AddGameFolders(found);
+
             var path = found[0];
             if (found.Count > 1)
             {
-                var index = await NotificationService.Instance.ChooseAsync(L.T("DetectManyTitle"), L.T("DetectManyMessage"), found);
+                var index = await NotificationService.Instance.ChooseAsync(
+                    L.T("DetectManyTitle"), L.T("DetectManyMessage"), found.Select(Describe).ToList());
                 if (index < 0) return false;
                 path = found[index];
             }
@@ -66,6 +71,58 @@ namespace ReduxInstaller.Services
             await AppState.Instance.RefreshAsync();
             NotificationService.Instance.ShowSuccess(L.T("DetectFoundTitle"), path);
             return true;
+        }
+
+        /// <summary>"GTA V Enhanced · Steam — D:\Games\…" for lists of game folders.</summary>
+        public static string Describe(string path) => $"{DescribeShort(path)}  —  {path}";
+
+        public static string DescribeShort(string path)
+        {
+            var gta = new GtaVService();
+            var edition = gta.IsEnhanced(path) ? "GTA V Enhanced" : "GTA V Legacy";
+            var platform = gta.DetectPlatform(path) switch
+            {
+                GamePlatform.Steam => "Steam",
+                GamePlatform.Epic => "Epic Games",
+                GamePlatform.Rockstar => "Rockstar Games",
+                _ => null
+            };
+
+            return platform == null ? edition : $"{edition} · {platform}";
+        }
+
+        /// <summary>Makes another known game folder the active one.</summary>
+        public static async Task<bool> SwitchAsync(string path)
+        {
+            if (InstallCoordinator.Instance.IsBusy)
+            {
+                NotificationService.Instance.ShowWarning(L.T("SwitchBusyTitle"), L.T("SwitchBusyMessage"));
+                return false;
+            }
+
+            if (!new GtaVService().IsValidGtaVInstallation(path))
+            {
+                NotificationService.Instance.ShowError(L.T("BrowseInvalidTitle"), L.T("SwitchMissingMessage"));
+                return false;
+            }
+
+            if (string.Equals(SettingsService.Instance.GetGtaVPath(), path, StringComparison.OrdinalIgnoreCase)) return true;
+
+            SettingsService.Instance.SetGtaVPath(path);
+            await AppState.Instance.RefreshAsync();
+            NotificationService.Instance.ShowSuccess(L.T("SwitchDoneTitle"), Describe(path));
+            return true;
+        }
+
+        /// <summary>Shows the list of known game folders and switches to the chosen one.</summary>
+        public static async Task<bool> ChooseGameAsync()
+        {
+            var folders = SettingsService.Instance.GetGameFolders();
+            if (folders.Count < 2) return false;
+
+            var index = await NotificationService.Instance.ChooseAsync(
+                L.T("SwitchTitle"), L.T("SwitchMessage"), folders.Select(Describe).ToList());
+            return index >= 0 && await SwitchAsync(folders[index]);
         }
 
         public static async Task<bool> BrowseAsync()

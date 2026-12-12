@@ -117,7 +117,7 @@ namespace ReduxInstaller.Services
                 return Task.CompletedTask;
             }
 
-            return RunInstallAsync(mod.Title, mod.Version, mod.DownloadUrl, mod.DownloadUrl, localFile: null);
+            return RunInstallAsync(new InstallRequest { Name = mod.Title, Version = mod.Version, Source = mod.DownloadUrl, Url = mod.DownloadUrl });
         }
 
         public Task InstallFromUrlAsync(string url)
@@ -136,7 +136,7 @@ namespace ReduxInstaller.Services
                 return Task.CompletedTask;
             }
 
-            return RunInstallAsync(L.T("CustomModName"), null, url, url, localFile: null);
+            return RunInstallAsync(new InstallRequest { Name = L.T("CustomModName"), Source = url, Url = url });
         }
 
         public Task InstallFromFileAsync(string path)
@@ -147,7 +147,60 @@ namespace ReduxInstaller.Services
                 return Task.CompletedTask;
             }
 
-            return RunInstallAsync(Path.GetFileNameWithoutExtension(path), null, Path.GetFileName(path), url: null, localFile: path);
+            return RunInstallAsync(new InstallRequest { Name = Path.GetFileNameWithoutExtension(path), Source = Path.GetFileName(path), LocalFile = path });
+        }
+
+        /// <summary>Installs an archive that is already in the library (no download).</summary>
+        public Task InstallFromLibraryAsync(LibraryEntry entry)
+        {
+            var path = LibraryService.Instance.GetPath(entry);
+            if (!File.Exists(path))
+            {
+                NotificationService.Instance.ShowError(L.T("InstallFailedTitle"), L.T("LibraryFileMissing"));
+                return Task.CompletedTask;
+            }
+
+            return RunInstallAsync(new InstallRequest { Name = entry.Name, Version = entry.Version, Source = entry.Source, LocalFile = path });
+        }
+
+        /// <summary>
+        /// Puts back the mod files that a game update overwrote or removed. The archive comes from the
+        /// library, from the original link, or – for a mod installed from a file – from the user.
+        /// </summary>
+        public async Task RepairAsync()
+        {
+            if (IsBusy) return;
+
+            var gtaPath = SettingsService.Instance.GetGtaVPath();
+            var manifest = ModInstallService.Instance.LoadManifest(gtaPath);
+            var package = manifest?.LatestPackage;
+            if (gtaPath == null || manifest == null || package == null)
+            {
+                NotificationService.Instance.ShowInfo(L.T("NothingInstalledTitle"));
+                return;
+            }
+
+            var request = new InstallRequest { Name = package.Name, Version = package.Version, Source = package.Source ?? "", Repair = true };
+
+            var cached = LibraryService.Instance.Find(package.Source);
+            if (cached != null)
+            {
+                request.LocalFile = LibraryService.Instance.GetPath(cached);
+            }
+            else if (Uri.TryCreate(package.Source, UriKind.Absolute, out var uri) &&
+                     (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+            {
+                request.Url = package.Source;
+            }
+            else
+            {
+                await NotificationService.Instance.AlertAsync(L.T("RepairPickTitle"), L.F("RepairPickMessage", package.Name));
+                var file = GameFolderActions.PickArchive();
+                if (file == null) return;
+                request.LocalFile = file;
+            }
+
+            await RunInstallAsync(request);
         }
 
         public void TogglePause()
@@ -185,9 +238,24 @@ namespace ReduxInstaller.Services
 
         #region Install
 
-        private async Task RunInstallAsync(string name, string? version, string source, string? url, string? localFile)
+        private sealed class InstallRequest
+        {
+            public string Name { get; init; } = "";
+            public string? Version { get; init; }
+            public string Source { get; init; } = "";
+            public string? Url { get; set; }
+            public string? LocalFile { get; set; }
+            public bool Repair { get; init; }
+        }
+
+        private async Task RunInstallAsync(InstallRequest request)
         {
             if (IsBusy) return;
+
+            var name = request.Name;
+            var version = request.Version;
+            var source = request.Source;
+            var repair = request.Repair;
 
             var gtaPath = SettingsService.Instance.GetGtaVPath();
             if (!_gta.IsValidGtaVInstallation(gtaPath))
@@ -201,7 +269,7 @@ namespace ReduxInstaller.Services
             // Something is installed already: replace it cleanly or put the new mod on top?
             var replaceExisting = false;
             var existing = ModInstallService.Instance.LoadManifest(gtaPath);
-            if (existing != null)
+            if (existing != null && !repair)
             {
                 var choice = await NotificationService.Instance.AskAsync(new DialogRequest
                 {
@@ -235,12 +303,7 @@ namespace ReduxInstaller.Services
 
             try
             {
-                string archivePath;
-                if (localFile != null)
-                {
-                    archivePath = localFile;
-                }
-                else
+                async Task<string> DownloadArchiveAsync()
                 {
                     Stage = OperationStage.Downloading;
                     IsIndeterminate = true;
@@ -248,21 +311,50 @@ namespace ReduxInstaller.Services
 
                     downloadFolder = ChooseDownloadFolder(gtaPath!);
                     downloadedFile = Path.Combine(downloadFolder, $"redux_{Guid.NewGuid():N}.download");
-                    archivePath = downloadedFile;
 
                     var downloadProgress = new Progress<DownloadProgressInfo>(OnDownloadProgress);
                     await DownloadService.Instance.DownloadAsync(
-                        url!, downloadedFile, downloadProgress, _pause,
+                        request.Url!, downloadedFile, downloadProgress, _pause,
                         () => SettingsService.Instance.GetSpeedLimit(), token);
+                    return downloadedFile;
                 }
 
-                // ---- check the archive
-                Stage = OperationStage.Analyzing;
-                IsIndeterminate = true;
-                StatusText = L.T("StageAnalyzing");
-                DetailText = "";
+                async Task<InstallPlan> AnalyzeAsync(string path)
+                {
+                    Stage = OperationStage.Analyzing;
+                    IsIndeterminate = true;
+                    StatusText = L.T("StageAnalyzing");
+                    DetailText = "";
+                    return await Task.Run(() => ModInstallService.Instance.Analyze(path, gtaPath!), token);
+                }
 
-                var plan = await Task.Run(() => ModInstallService.Instance.Analyze(archivePath, gtaPath!), token);
+                // An archive that was downloaded before is taken from the library.
+                var library = LibraryService.Instance;
+                var cached = request.LocalFile == null && library.IsEnabled ? library.Find(request.Url) : null;
+
+                string archivePath;
+                InstallPlan plan;
+                if (cached != null)
+                {
+                    archivePath = library.GetPath(cached);
+                    try
+                    {
+                        plan = await AnalyzeAsync(archivePath);
+                    }
+                    catch (ArchiveException ex)
+                    {
+                        // The kept copy is damaged: forget it and download a fresh one.
+                        LoggingService.Instance.Warning("Library archive is unreadable, downloading again", ex);
+                        library.Remove(cached);
+                        archivePath = await DownloadArchiveAsync();
+                        plan = await AnalyzeAsync(archivePath);
+                    }
+                }
+                else
+                {
+                    archivePath = request.LocalFile ?? await DownloadArchiveAsync();
+                    plan = await AnalyzeAsync(archivePath);
+                }
 
                 if (plan.Variants.Count > 1)
                 {
@@ -280,7 +372,7 @@ namespace ReduxInstaller.Services
                     throw new InstallException(InstallError.NothingToInstall, "No installable files");
                 }
 
-                if (!plan.LooksLikeGtaMod)
+                if (!plan.LooksLikeGtaMod && !repair)
                 {
                     var proceed = await NotificationService.Instance.ConfirmAsync(
                         L.T("NotModTitle"), L.F("NotModMessage", plan.Files.Count), L.T("InstallAnyway"));
@@ -292,6 +384,16 @@ namespace ReduxInstaller.Services
                 {
                     Fail(L.T("ErrorDiskSpace"), L.F("ErrorDiskSpaceDetailed", Fmt.Bytes(plan.TotalBytes + DiskSpaceMargin), Fmt.Bytes(free)));
                     return;
+                }
+
+                if (repair)
+                {
+                    plan = await Task.Run(() => ModInstallService.Instance.FilterForRepair(plan, gtaPath!), token);
+                    if (plan.Files.Count == 0)
+                    {
+                        Fail(L.T("RepairNothingTitle"), L.T("RepairNothingMessage"));
+                        return;
+                    }
                 }
 
                 token.ThrowIfCancellationRequested();
@@ -315,12 +417,23 @@ namespace ReduxInstaller.Services
                 var installProgress = new Progress<InstallProgress>(OnInstallProgress);
 
                 var manifest = await Task.Run(
-                    () => ModInstallService.Instance.Install(plan, gtaPath!, package, installProgress, token),
+                    () => ModInstallService.Instance.Install(plan, gtaPath!, package, installProgress, token, repair),
                     CancellationToken.None);
+
+                // Keep the downloaded archive: re-installing or repairing will not need the internet.
+                if (downloadedFile != null && request.Url != null && library.IsEnabled && File.Exists(downloadedFile))
+                {
+                    IsIndeterminate = true;
+                    StatusText = L.T("StageSavingArchive");
+                    DetailText = "";
+                    var keep = downloadedFile;
+                    var format = plan.Format;
+                    await Task.Run(() => library.Add(keep, name, version, request.Url, format), CancellationToken.None);
+                }
 
                 HistoryService.Instance.Add(new HistoryEntry
                 {
-                    Action = HistoryEntry.Installed,
+                    Action = repair ? HistoryEntry.Repaired : HistoryEntry.Installed,
                     Name = name,
                     Version = version,
                     Files = package.FileCount,
@@ -330,8 +443,10 @@ namespace ReduxInstaller.Services
                 await AppState.Instance.RefreshAsync();
 
                 Percent = 100;
-                ResultTitle = L.T("InstallDoneTitle");
-                ResultMessage = L.F("InstallDoneMessage", package.FileCount, Fmt.Bytes(package.TotalBytes), manifest.ReplacedCount);
+                ResultTitle = L.T(repair ? "RepairDoneTitle" : "InstallDoneTitle");
+                ResultMessage = repair
+                    ? L.F("RepairDoneMessage", package.FileCount)
+                    : L.F("InstallDoneMessage", package.FileCount, Fmt.Bytes(package.TotalBytes), manifest.ReplacedCount);
                 Stage = OperationStage.Completed;
                 InstallCompleted?.Invoke(this, EventArgs.Empty);
             }

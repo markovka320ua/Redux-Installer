@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Redux Installer — Redux для GTA V за пару кліків</title>
+<meta name="description" content="Redux Installer встановлює графічні Redux-моди в GTA V за пару кліків: каталог, автобекап оригіналів, відкат однією кнопкою, FPS-бустер.">
+<meta property="og:title" content="Redux Installer">
+<meta property="og:description" content="Красива графіка в GTA V за пару кліків. Безкоштовно.">
+<meta property="og:image" content="https://markovka320ua.github.io/Redux-Installer/screenshots/home.png">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#0b0b10">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop stop-color='%23E91E63'/%3E%3Cstop offset='1' stop-color='%23FF4D8D'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='18' fill='url(%23g)'/%3E%3Ctext x='33' y='46' font-family='Segoe UI,Arial' font-size='38' font-weight='900' fill='white' text-anchor='middle'%3ER%3C/text%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #0b0b10;
+    --surface: #14141b;
+    --surface-2: #1b1b24;
+    --stroke: rgba(255, 255, 255, .08);
+    --stroke-strong: rgba(255, 255, 255, .14);
+    --text: #f4f4f7;
+    --text-2: #b4b4c2;
+    --text-3: #7d7d8c;
+    --accent: #e91e63;
+    --accent-2: #ff4d8d;
+    --accent-text: #ff6fa3;
+    --gradient: linear-gradient(135deg, var(--accent), var(--accent-2));
+    --radius: 20px;
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.6 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+  body::before, body::after {
+    content: "";
+    position: fixed;
+    z-index: -1;
+    width: 900px;
+    height: 900px;
+    border-radius: 50%;
+    pointer-events: none;
+    background: radial-gradient(circle, rgba(233, 30, 99, .26), transparent 62%);
+  }
+  body::before { top: -480px; left: -380px; }
+  body::after { bottom: -520px; right: -400px; background: radial-gradient(circle, rgba(255, 77, 141, .16), transparent 62%); }
+
+  a { color: inherit; text-decoration: none; }
+  img { max-width: 100%; display: block; }
+  :focus-visible { outline: 2px solid var(--accent-2); outline-offset: 3px; border-radius: 8px; }
+
+  .wrap { width: min(1120px, 100% - 40px); margin-inline: auto; }
+
+  /* Header */
+  header { position: sticky; top: 0; z-index: 10; backdrop-filter: blur(14px); background: rgba(11, 11, 16, .72); border-bottom: 1px solid var(--stroke); }
+  .bar { display: flex; align-items: center; gap: 14px; height: 64px; }
+  .brand { display: flex; align-items: center; gap: 12px; font-weight: 700; font-size: 17px; }
+  .logo { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; background: var(--gradient); font-weight: 900; font-size: 22px; color: #fff; }
+  .spacer { flex: 1; }
+  .langs { display: flex; padding: 3px; border-radius: 12px; background: rgba(255, 255, 255, .05); border: 1px solid var(--stroke); }
+  .langs button { border: 0; background: none; color: var(--text-2); font: inherit; font-size: 13px; font-weight: 600; padding: 6px 11px; border-radius: 9px; cursor: pointer; }
+  .langs button[aria-pressed="true"] { background: var(--gradient); color: #fff; }
+  .link { color: var(--text-2); font-weight: 600; font-size: 14px; padding: 8px 10px; }
+  .link:hover { color: var(--text); }
+
+  /* Buttons */
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; height: 54px; padding: 0 28px; border-radius: 15px; font-weight: 700; font-size: 16px; border: 1px solid transparent; transition: transform .15s ease, box-shadow .15s ease, background .15s ease; }
+  .btn:active { transform: scale(.98); }
+  .btn.primary { background: var(--gradient); color: #fff; box-shadow: 0 12px 34px rgba(233, 30, 99, .35); }
+  .btn.primary:hover { box-shadow: 0 16px 44px rgba(233, 30, 99, .5); transform: translateY(-1px); }
+  .btn.secondary { background: rgba(255, 255, 255, .06); border-color: var(--stroke-strong); }
+  .btn.secondary:hover { background: rgba(255, 255, 255, .1); }
+  .btn svg { width: 20px; height: 20px; fill: currentColor; }
+
+  /* Hero */
+  .hero { text-align: center; padding: 84px 0 40px; }
+  .pill { display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 99px; background: rgba(233, 30, 99, .14); border: 1px solid rgba(255, 77, 141, .35); color: var(--accent-text); font-size: 13px; font-weight: 700; }
+  h1 { margin: 22px auto 0; max-width: 15ch; font-size: clamp(38px, 6.2vw, 68px); line-height: 1.06; letter-spacing: -.02em; font-weight: 800; text-wrap: balance; }
+  h1 em { font-style: normal; background: var(--gradient); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .lead { margin: 20px auto 0; max-width: 56ch; color: var(--text-2); font-size: clamp(16px, 2vw, 19px); text-wrap: pretty; }
+  .cta { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 34px; }
+  .note { margin-top: 16px; color: var(--text-3); font-size: 13.5px; }
+  .shot { margin: 56px auto 0; border-radius: 22px; border: 1px solid var(--stroke-strong); box-shadow: 0 40px 120px rgba(0, 0, 0, .6), 0 0 0 1px rgba(255, 255, 255, .03); overflow: hidden; background: var(--surface); }
+
+  /* Sections */
+  section { padding: 76px 0; }
+  .eyebrow { color: var(--accent-text); font-size: 12px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+  h2 { margin: 10px 0 0; font-size: clamp(28px, 3.6vw, 40px); line-height: 1.15; letter-spacing: -.01em; font-weight: 750; text-wrap: balance; }
+  .sub { margin: 12px 0 0; color: var(--text-2); max-width: 60ch; }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; margin-top: 38px; }
+  .card { padding: 24px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--stroke); transition: border-color .2s ease, transform .2s ease; }
+  .card:hover { border-color: rgba(255, 77, 141, .4); transform: translateY(-2px); }
+  .icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 13px; background: rgba(233, 30, 99, .18); }
+  .icon svg { width: 21px; height: 21px; fill: var(--accent-text); }
+  .card h3 { margin: 16px 0 6px; font-size: 17px; font-weight: 700; }
+  .card p { margin: 0; color: var(--text-2); font-size: 14.5px; }
+
+  .gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; margin-top: 38px; }
+  .gallery a { border-radius: 16px; overflow: hidden; border: 1px solid var(--stroke); background: var(--surface); transition: border-color .2s ease, transform .2s ease; }
+  .gallery a:hover { border-color: rgba(255, 77, 141, .45); transform: translateY(-2px); }
+  .gallery figure { margin: 0; }
+  .gallery figcaption { padding: 12px 16px 14px; color: var(--text-2); font-size: 14px; font-weight: 600; }
+
+  .steps { counter-reset: step; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin-top: 38px; padding: 0; list-style: none; }
+  .steps li { counter-increment: step; padding: 24px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--stroke); }
+  .steps li::before { content: counter(step); display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; background: var(--gradient); font-weight: 800; }
+  .steps h3 { margin: 16px 0 6px; font-size: 17px; }
+  .steps p { margin: 0; color: var(--text-2); font-size: 14.5px; }
+
+  details { border-radius: 16px; background: var(--surface); border: 1px solid var(--stroke); margin-top: 10px; }
+  details[open] { border-color: var(--stroke-strong); }
+  summary { cursor: pointer; padding: 18px 22px; font-weight: 650; list-style: none; display: flex; justify-content: space-between; gap: 16px; }
+  summary::-webkit-details-marker { display: none; }
+  summary::after { content: "+"; color: var(--accent-text); font-size: 20px; line-height: 1; }
+  details[open] summary::after { content: "–"; }
+  details p { margin: 0; padding: 0 22px 20px; color: var(--text-2); font-size: 15px; }
+  .faq { margin-top: 30px; max-width: 820px; }
+
+  .final { text-align: center; padding: 56px 28px; border-radius: 28px; background: linear-gradient(135deg, rgba(233, 30, 99, .22), rgba(255, 77, 141, .08)); border: 1px solid rgba(255, 77, 141, .3); }
+  .final h2 { margin: 0; }
+
+  footer { padding: 34px 0 48px; border-top: 1px solid var(--stroke); color: var(--text-3); font-size: 13.5px; }
+  footer .row { display: flex; flex-wrap: wrap; gap: 8px 22px; align-items: center; }
+  footer a:hover { color: var(--text); }
+
+  @media (max-width: 640px) {
+    .hero { padding-top: 56px; }
+    .link.hide-sm { display: none; }
+    .btn { width: 100%; }
+    section { padding: 56px 0; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    * { transition: none !important; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap bar">
+    <a class="brand" href="#top" aria-label="Redux Installer"><span class="logo" aria-hidden="true">R</span>Redux Installer</a>
+    <span class="spacer"></span>
+    <a class="link hide-sm" href="#features" data-i18n="navFeatures">Можливості</a>
+    <a class="link hide-sm" href="#faq" data-i18n="navFaq">Питання</a>
+    <a class="link hide-sm" href="https://github.com/markovka320ua/Redux-Installer" rel="noopener">GitHub</a>
+    <div class="langs" role="group" aria-label="Language">
+      <button type="button" data-lang="uk" aria-pressed="true">UA</button>
+      <button type="button" data-lang="ru" aria-pressed="false">RU</button>
+      <button type="button" data-lang="en" aria-pressed="false">EN</button>
+    </div>
+  </div>
+</header>
+
+<main id="top">
+  <div class="wrap hero">
+    <span class="pill"><span data-i18n="pill">Безкоштовно · Windows 10 / 11</span><span id="version"></span></span>
+    <h1 data-i18n-html="title">Красива графіка в GTA V <em>за пару кліків</em></h1>
+    <p class="lead" data-i18n="lead">Обери Redux, натисни «Встановити» — програма все зробить сама. Набридло? Одна кнопка повертає оригінальну гру.</p>
+    <div class="cta">
+      <a class="btn primary" id="download" href="https://github.com/markovka320ua/Redux-Installer/releases/latest" rel="noopener">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z"/></svg>
+        <span data-i18n="download">Завантажити</span>
+      </a>
+      <a class="btn secondary" id="download-zip" href="https://github.com/markovka320ua/Redux-Installer/releases/latest" rel="noopener" data-i18n="downloadZip">Версія без встановлення (zip)</a>
+    </div>
+    <p class="note" data-i18n="note">Потрібна встановлена GTA V — Steam, Epic Games або Rockstar Games Launcher.</p>
+    <div class="shot"><img src="screenshots/home.png" width="1500" height="975" alt="Redux Installer — головний екран"></div>
+  </div>
+
+  <section id="features">
+    <div class="wrap">
+      <div class="eyebrow" data-i18n="featEyebrow">Можливості</div>
+      <h2 data-i18n="featTitle">Усе, щоб поставити Redux і нічого не зламати</h2>
+      <div class="grid">
+        <div class="card"><div class="icon"><svg viewBox="0 0 24 24"><path d="M3 3h8v8H3V3zm10 0h8v8h-8V3zM3 13h8v8H3v-8zm10 0h8v8h-8v-8z"/></svg></div><h3 data-i18n="f1t">Каталог готових Redux-ів</h3><p data-i18n="f1d">З картинками, описом і відео. Пошук, фільтр за автором і позначка «Нове» на свіжих модах.</p></div>
+        <div class="card"><div class="icon"><svg viewBox="0 0 24 24"><path d="M12 1 3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-2 16-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z"/></svg></div><h3 data-i18n="f2t">Гра в безпеці</h3><p data-i18n="f2d">Перед встановленням оригінальні файли зберігаються автоматично. Скасував чи зник інтернет — усе повернеться як було.</p></div>
+        <div class="card"><div class="icon"><svg viewBox="0 0 24 24"><path d="M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6a7 7 0 1 1 2.05 4.95l-1.42 1.42A9 9 0 1 0 13 3zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z"/></svg></div><h3 data-i18n="f3t">Відкат в один клік</h3><p data-i18n="f3d">Redux видаляється повністю, оригінали повертаються. Перекачувати гру не потрібно.</p></div>
+        <div class="card"><div class="icon"><svg viewBox="0 0 24 24"><path d="M22.7 19 13.6 9.9c.9-2.3.4-5-1.5-6.9-2-2-5-2.4-7.4-1.3L9 6 6 9 1.6 4.7C.4 7.1.9 10.100 2.900 12.100c1.900 1.900 4.600 2.400 6.900 1.500l9.100 9.100c.400.400 1 .400 1.400 0l2.300-2.300c.500-.400.500-1.100.1-1.400z"/></svg></div><h3 data-i18n="f4t">Ремонт після оновлення гри</h3><p data-i18n="f4d">GTA V перезаписала файли мода? Одна кнопка повертає лише пошкоджене, а не весь мод.</p></div>
+        <div class="card"><div class="icon"><svg viewBox="0 0 24 24"><path d="M20 6H4V4h16v2zm1 2H3v3h1v9h16v-9h1V8zm-6 6H9v-2h6v2z"/></svg></div><h3 data-i18n="f5t">Бібліотека архівів</h3><p data-i18n="f5d">Завантажені Redux-и залишаються на диску — повторне встановлення без інтернету й очікування.</p></div>
+        <div class="card"><div class="icon"><svg viewBox="0 0 24 24"><path d="M7 2v11h3v9l7-12h-4l4-8z"/></svg></div><h3 data-i18n="f6t">FPS-бустер</h3><p data-i18n="f6d">Готові пресети для слабких і середніх ПК, свій пресет із 14 повзунків та очищення кешу шейдерів.</p></div>
+        <div class="card"><div class="icon"><svg viewBox="0 0 24 24"><path d="M6.990 11 3 15l3.990 4v-3H14v-2H6.990v-3zM21 9l-3.990-4v3H10v2h7.010v3L21 9z"/></svg></div><h3 data-i18n="f7t">Legacy та Enhanced</h3><p data-i18n="f7d">Кілька копій гри з окремими бекапами. Перемикання між ними — в один клік.</p></div>
+        <div class="card"><div class="icon"><svg viewBox="0 0 24 24"><path d="M19.350 10.040A7.490 7.490 0 0 0 12 4C9.110 4 6.600 5.640 5.350 8.040A5.994 5.994 0 0 0 0 14c0 3.310 2.690 6 6 6h13c2.760 0 5-2.240 5-5 0-2.640-2.050-4.780-4.650-4.960zM17 13l-5 5-5-5h3V9h4v4h3z"/></svg></div><h3 data-i18n="f8t">Будь-яке джерело</h3><p data-i18n="f8d">Каталог, посилання на Google Drive, Dropbox чи Яндекс Диск або власний архів ZIP, RAR, 7z — просто перетягни у вікно.</p></div>
+        <div class="card"><div class="icon"><svg viewBox="0 0 24 24"><path d="M17.650 6.350A7.958 7.958 0 0 0 12 4a8 8 0 1 0 7.730 10h-2.080A6 6 0 1 1 12 6c1.660 0 3.140.690 4.220 1.780L13 11h7V4l-2.350 2.350z"/></svg></div><h3 data-i18n="f9t">Оновлюється сама</h3><p data-i18n="f9d">Нова версія завантажується у фоні та встановлюється під час наступного запуску.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="screens">
+    <div class="wrap">
+      <div class="eyebrow" data-i18n="shotsEyebrow">Як це виглядає</div>
+      <h2 data-i18n="shotsTitle">Зрозуміло з першого запуску</h2>
+      <div class="gallery">
+        <a href="screenshots/catalog.png"><figure><img loading="lazy" src="screenshots/catalog.png" width="1500" height="975" alt=""><figcaption data-i18n="s1">Каталог із пошуком</figcaption></figure></a>
+        <a href="screenshots/install.png"><figure><img loading="lazy" src="screenshots/install.png" width="1500" height="975" alt=""><figcaption data-i18n="s2">Встановлення</figcaption></figure></a>
+        <a href="screenshots/manage.png"><figure><img loading="lazy" src="screenshots/manage.png" width="1500" height="975" alt=""><figcaption data-i18n="s3">Мій Redux</figcaption></figure></a>
+        <a href="screenshots/repair.png"><figure><img loading="lazy" src="screenshots/repair.png" width="1500" height="975" alt=""><figcaption data-i18n="s4">Ремонт після оновлення гри</figcaption></figure></a>
+        <a href="screenshots/custom-fps.png"><figure><img loading="lazy" src="screenshots/custom-fps.png" width="1500" height="975" alt=""><figcaption data-i18n="s5">Свій пресет FPS</figcaption></figure></a>
+        <a href="screenshots/library.png"><figure><img loading="lazy" src="screenshots/library.png" width="1500" height="975" alt=""><figcaption data-i18n="s6">Бібліотека архівів</figcaption></figure></a>
+      </div>
+    </div>
+  </section>
+
+  <section id="how">
+    <div class="wrap">
+      <div class="eyebrow" data-i18n="howEyebrow">Як почати</div>
+      <h2 data-i18n="howTitle">Три кроки до нової графіки</h2>
+      <ol class="steps">
+        <li><h3 data-i18n="h1t">Завантаж і запусти</h3><p data-i18n="h1d">Інсталятор або zip без встановлення. Програма сама знайде GTA V.</p></li>
+        <li><h3 data-i18n="h2t">Обери Redux</h3><p data-i18n="h2d">У каталозі натисни «Встановити». Програма завантажить мод і збереже оригінали гри.</p></li>
+        <li><h3 data-i18n="h3t">Грай</h3><p data-i18n="h3d">Кнопка «Запустити GTA V» — і готово. Не сподобалося — «Видалити Redux» поверне все назад.</p></li>
+      </ol>
+    </div>
+  </section>
+
+  <section id="faq">
+    <div class="wrap">
+      <div class="eyebrow" data-i18n="faqEyebrow">Питання</div>
+      <h2 data-i18n="faqTitle">Часті питання</h2>
+      <div class="faq">
+        <details><summary data-i18n="q1">Це безкоштовно?</summary><p data-i18n="a1">Так, повністю. Вихідний код відкритий на GitHub.</p></details>
+        <details><summary data-i18n="q2">Windows пише «Захистила ваш комп'ютер». Це нормально?</summary><p data-i18n="a2">Так буває з програмами без платного цифрового підпису. Натисни «Докладніше», потім «Виконати в будь-якому разі».</p></details>
+        <details><summary data-i18n="q3">Чи можна повернути звичайну гру?</summary><p data-i18n="a3">Так. Розділ «Мій Redux» → «Видалити Redux». Гра стане такою самою, як до встановлення, перекачувати її не треба.</p></details>
+        <details><summary data-i18n="q4">Після оновлення гри Redux зник. Що робити?</summary><p data-i18n="a4">Відкрий «Мій Redux» і натисни «Відновити Redux» — програма поверне лише ті файли, які гра перезаписала.</p></details>
+        <details><summary data-i18n="q5">Програма не знайшла мою GTA V</summary><p data-i18n="a5">Відкрий «Налаштування» → «Вказати папку» та обери папку, де лежить GTA5.exe.</p></details>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <div class="final">
+        <h2 data-i18n="finalTitle">Готовий оновити графіку?</h2>
+        <p class="sub" style="margin-inline:auto" data-i18n="finalText">Завантаження займе менше хвилини.</p>
+        <div class="cta">
+          <a class="btn primary" id="download-2" href="https://github.com/markovka320ua/Redux-Installer/releases/latest" rel="noopener">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z"/></svg>
+            <span data-i18n="download">Завантажити</span>
+          </a>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap row">
+    <span>© markovka320</span>
+    <a href="https://github.com/markovka320ua/Redux-Installer" rel="noopener">GitHub</a>
+    <a href="https://t.me/markovka320" rel="noopener">Telegram</a>
+    <a href="https://github.com/markovka320ua/Redux-Installer/issues" rel="noopener" data-i18n="report">Повідомити про помилку</a>
+    <span class="spacer"></span>
+    <span data-i18n="disclaimer">Фанатський проєкт. Не пов'язаний із Rockstar Games або Take-Two Interactive.</span>
+  </div>
+</footer>
+
+<script>
+(function () {
+  var T = {
+    uk: {
+      docTitle: 'Redux Installer — Redux для GTA V за пару кліків',
+      navFeatures: 'Можливості', navFaq: 'Питання',
+      pill: 'Безкоштовно · Windows 10 / 11',
+      title: 'Красива графіка в GTA V <em>за пару кліків</em>',
+      lead: 'Обери Redux, натисни «Встановити» — програма все зробить сама. Набридло? Одна кнопка повертає оригінальну гру.',
+      download: 'Завантажити', downloadZip: 'Версія без встановлення (zip)',
+      note: 'Потрібна встановлена GTA V — Steam, Epic Games або Rockstar Games Launcher.',
+      featEyebrow: 'Можливості', featTitle: 'Усе, щоб поставити Redux і нічого не зламати',
+      f1t: 'Каталог готових Redux-ів', f1d: 'З картинками, описом і відео. Пошук, фільтр за автором і позначка «Нове» на свіжих модах.',
+      f2t: 'Гра в безпеці', f2d: 'Перед встановленням оригінальні файли зберігаються автоматично. Скасував чи зник інтернет — усе повернеться як було.',
+      f3t: 'Відкат в один клік', f3d: 'Redux видаляється повністю, оригінали повертаються. Перекачувати гру не потрібно.',
+      f4t: 'Ремонт після оновлення гри', f4d: 'GTA V перезаписала файли мода? Одна кнопка повертає лише пошкоджене, а не весь мод.',
+      f5t: 'Бібліотека архівів', f5d: 'Завантажені Redux-и залишаються на диску — повторне встановлення без інтернету й очікування.',
+      f6t: 'FPS-бустер', f6d: 'Готові пресети для слабких і середніх ПК, свій пресет із 14 повзунків та очищення кешу шейдерів.',
+      f7t: 'Legacy та Enhanced', f7d: 'Кілька копій гри з окремими бекапами. Перемикання між ними — в один клік.',
+      f8t: 'Будь-яке джерело', f8d: 'Каталог, посилання на Google Drive, Dropbox чи Яндекс Диск або власний архів ZIP, RAR, 7z — просто перетягни у вікно.',
+      f9t: 'Оновлюється сама', f9d: 'Нова версія завантажується у фоні та встановлюється під час наступного запуску.',
+      shotsEyebrow: 'Як це виглядає', shotsTitle: 'Зрозуміло з першого запуску',
+      s1: 'Каталог із пошуком', s2: 'Встановлення', s3: 'Мій Redux', s4: 'Ремонт після оновлення гри', s5: 'Свій пресет FPS', s6: 'Бібліотека архівів',
+      howEyebrow: 'Як почати', howTitle: 'Три кроки до нової графіки',
+      h1t: 'Завантаж і запусти', h1d: 'Інсталятор або zip без встановлення. Програма сама знайде GTA V.',
+      h2t: 'Обери Redux', h2d: 'У каталозі натисни «Встановити». Програма завантажить мод і збереже оригінали гри.',
+      h3t: 'Грай', h3d: 'Кнопка «Запустити GTA V» — і готово. Не сподобалося — «Видалити Redux» поверне все назад.',
+      faqEyebrow: 'Питання', faqTitle: 'Часті питання',
+      q1: 'Це безкоштовно?', a1: 'Так, повністю. Вихідний код відкритий на GitHub.',
+      q2: 'Windows пише «Захистила ваш комп\'ютер». Це нормально?', a2: 'Так буває з програмами без платного цифрового підпису. Натисни «Докладніше», потім «Виконати в будь-якому разі».',
+      q3: 'Чи можна повернути звичайну гру?', a3: 'Так. Розділ «Мій Redux» → «Видалити Redux». Гра стане такою самою, як до встановлення, перекачувати її не треба.',
+      q4: 'Після оновлення гри Redux зник. Що робити?', a4: 'Відкрий «Мій Redux» і натисни «Відновити Redux» — програма поверне лише ті файли, які гра перезаписала.',
+      q5: 'Програма не знайшла мою GTA V', a5: 'Відкрий «Налаштування» → «Вказати папку» та обери папку, де лежить GTA5.exe.',
+      finalTitle: 'Готовий оновити графіку?', finalText: 'Завантаження займе менше хвилини.',
+      report: 'Повідомити про помилку', disclaimer: 'Фанатський проєкт. Не пов\'язаний із Rockstar Games або Take-Two Interactive.'
+    },
+    ru: {
+      docTitle: 'Redux Installer — Redux для GTA V за пару кликов',
+      navFeatures: 'Возможности', navFaq: 'Вопросы',
+      pill: 'Бесплатно · Windows 10 / 11',
+      title: 'Красивая графика в GTA V <em>за пару кликов</em>',
+      lead: 'Выбери Redux, нажми «Установить» — программа всё сделает сама. Надоело? Одна кнопка возвращает оригинальную игру.',
+      download: 'Скачать', downloadZip: 'Версия без установки (zip)',
+      note: 'Нужна установленная GTA V — Steam, Epic Games или Rockstar Games Launcher.',
+      featEyebrow: 'Возможности', featTitle: 'Всё, чтобы поставить Redux и ничего не сломать',
+      f1t: 'Каталог готовых Redux-ов', f1d: 'С картинками, описанием и видео. Поиск, фильтр по автору и отметка «Новое» на свежих модах.',
+      f2t: 'Игра в безопасности', f2d: 'Перед установкой оригинальные файлы сохраняются автоматически. Отменил или пропал интернет — всё вернётся как было.',
+      f3t: 'Откат в один клик', f3d: 'Redux удаляется полностью, оригиналы возвращаются. Перекачивать игру не нужно.',
+      f4t: 'Ремонт после обновления игры', f4d: 'GTA V перезаписала файлы мода? Одна кнопка возвращает только повреждённое, а не весь мод.',
+      f5t: 'Библиотека архивов', f5d: 'Скачанные Redux-ы остаются на диске — повторная установка без интернета и ожидания.',
+      f6t: 'FPS-бустер', f6d: 'Готовые пресеты для слабых и средних ПК, свой пресет из 14 ползунков и очистка кэша шейдеров.',
+      f7t: 'Legacy и Enhanced', f7d: 'Несколько копий игры с отдельными бэкапами. Переключение между ними — в один клик.',
+      f8t: 'Любой источник', f8d: 'Каталог, ссылка на Google Drive, Dropbox или Яндекс Диск либо свой архив ZIP, RAR, 7z — просто перетащи в окно.',
+      f9t: 'Обновляется сама', f9d: 'Новая версия скачивается в фоне и устанавливается при следующем запуске.',
+      shotsEyebrow: 'Как это выглядит', shotsTitle: 'Понятно с первого запуска',
+      s1: 'Каталог с поиском', s2: 'Установка', s3: 'Мой Redux', s4: 'Ремонт после обновления игры', s5: 'Свой пресет FPS', s6: 'Библиотека архивов',
+      howEyebrow: 'Как начать', howTitle: 'Три шага до новой графики',
+      h1t: 'Скачай и запусти', h1d: 'Установщик или zip без установки. Программа сама найдёт GTA V.',
+      h2t: 'Выбери Redux', h2d: 'В каталоге нажми «Установить». Программа скачает мод и сохранит оригиналы игры.',
+      h3t: 'Играй', h3d: 'Кнопка «Запустить GTA V» — и готово. Не понравилось — «Удалить Redux» вернёт всё назад.',
+      faqEyebrow: 'Вопросы', faqTitle: 'Частые вопросы',
+      q1: 'Это бесплатно?', a1: 'Да, полностью. Исходный код открыт на GitHub.',
+      q2: 'Windows пишет «Защитила ваш компьютер». Это нормально?', a2: 'Так бывает с программами без платной цифровой подписи. Нажми «Подробнее», потом «Выполнить в любом случае».',
+      q3: 'Можно вернуть обычную игру?', a3: 'Да. Раздел «Мой Redux» → «Удалить Redux». Игра станет такой же, как до установки, перекачивать её не нужно.',
+      q4: 'После обновления игры Redux пропал. Что делать?', a4: 'Открой «Мой Redux» и нажми «Восстановить Redux» — программа вернёт только те файлы, которые игра перезаписала.',
+      q5: 'Программа не нашла мою GTA V', a5: 'Открой «Настройки» → «Указать папку» и выбери папку, в которой лежит GTA5.exe.',
+      finalTitle: 'Готов обновить графику?', finalText: 'Загрузка займёт меньше минуты.',
+      report: 'Сообщить об ошибке', disclaimer: 'Фанатский проект. Не связан с Rockstar Games или Take-Two Interactive.'
+    },
+    en: {
+      docTitle: 'Redux Installer — Redux for GTA V in a couple of clicks',
+      navFeatures: 'Features', navFaq: 'FAQ',
+      pill: 'Free · Windows 10 / 11',
+      title: 'Beautiful GTA V graphics <em>in a couple of clicks</em>',
+      lead: 'Pick a Redux, press “Install” — the app does the rest. Had enough? One button brings the original game back.',
+      download: 'Download', downloadZip: 'Portable version (zip)',
+      note: 'Requires an installed copy of GTA V — Steam, Epic Games or Rockstar Games Launcher.',
+      featEyebrow: 'Features', featTitle: 'Everything you need to install a Redux without breaking the game',
+      f1t: 'Catalog of ready-made Reduxes', f1d: 'With covers, descriptions and videos. Search, author filter and a “New” mark on fresh mods.',
+      f2t: 'Your game is safe', f2d: 'The original files are backed up automatically before an install. Cancelled it or lost the connection? Everything goes back as it was.',
+      f3t: 'One-click rollback', f3d: 'The Redux is removed completely and the originals return. No need to download the game again.',
+      f4t: 'Repair after a game update', f4d: 'Did GTA V overwrite the mod files? One button puts back only what was damaged, not the whole mod.',
+      f5t: 'Archive library', f5d: 'Downloaded Reduxes stay on disk — reinstalling needs no internet and no waiting.',
+      f6t: 'FPS booster', f6d: 'Ready-made presets for low-end and mid-range PCs, your own preset with 14 sliders and shader cache cleaning.',
+      f7t: 'Legacy and Enhanced', f7d: 'Several copies of the game with separate backups. Switch between them in one click.',
+      f8t: 'Any source', f8d: 'The catalog, a Google Drive, Dropbox or Yandex Disk link, or your own ZIP, RAR or 7z archive — just drop it into the window.',
+      f9t: 'Updates itself', f9d: 'A new version is downloaded in the background and installed on the next start.',
+      shotsEyebrow: 'How it looks', shotsTitle: 'Clear from the first launch',
+      s1: 'Catalog with search', s2: 'Installing', s3: 'My Redux', s4: 'Repair after a game update', s5: 'Custom FPS preset', s6: 'Archive library',
+      howEyebrow: 'Getting started', howTitle: 'Three steps to new graphics',
+      h1t: 'Download and run', h1d: 'The installer or the portable zip. The app finds GTA V by itself.',
+      h2t: 'Pick a Redux', h2d: 'Press “Install” in the catalog. The app downloads the mod and backs up the original game files.',
+      h3t: 'Play', h3d: 'Press “Launch GTA V” and you are done. Did not like it? “Remove Redux” brings everything back.',
+      faqEyebrow: 'FAQ', faqTitle: 'Frequently asked questions',
+      q1: 'Is it free?', a1: 'Yes, completely. The source code is open on GitHub.',
+      q2: 'Windows says it “protected your PC”. Is that normal?', a2: 'It happens with apps that have no paid digital signature. Click “More info”, then “Run anyway”.',
+      q3: 'Can I get the regular game back?', a3: 'Yes. Open “My Redux” → “Remove Redux”. The game becomes exactly what it was before, with no re-download.',
+      q4: 'The Redux disappeared after a game update. What now?', a4: 'Open “My Redux” and press “Repair Redux” — the app puts back only the files the game overwrote.',
+      q5: 'The app did not find my GTA V', a5: 'Open “Settings” → “Browse” and choose the folder that contains GTA5.exe.',
+      finalTitle: 'Ready to upgrade your graphics?', finalText: 'The download takes less than a minute.',
+      report: 'Report a bug', disclaimer: 'A fan project. Not affiliated with Rockstar Games or Take-Two Interactive.'
+    }
+  };
+
+  function apply(lang) {
+    var t = T[lang] || T.en;
+    document.documentElement.lang = lang;
+    document.title = t.docTitle;
+    document.querySelectorAll('[data-i18n]').forEach(function (el) { if (t[el.dataset.i18n]) el.textContent = t[el.dataset.i18n]; });
+    document.querySelectorAll('[data-i18n-html]').forEach(function (el) { if (t[el.dataset.i18nHtml]) el.innerHTML = t[el.dataset.i18nHtml]; });
+    document.querySelectorAll('[data-lang]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.lang === lang)); });
+    try { localStorage.setItem('lang', lang); } catch (e) { /* private mode */ }
+  }
+
+  var saved = null;
+  try { saved = localStorage.getItem('lang'); } catch (e) { /* private mode */ }
+  var browser = (navigator.language || 'en').slice(0, 2).toLowerCase();
+  apply(T[saved] ? saved : browser === 'uk' ? 'uk' : browser === 'ru' ? 'ru' : 'en');
+
+  document.querySelectorAll('[data-lang]').forEach(function (b) {
+    b.addEventListener('click', function () { apply(b.dataset.lang); });
+  });
+
+  // Point the buttons straight at the files of the latest release (they fall back to the releases page).
+  fetch('https://api.github.com/repos/markovka320ua/Redux-Installer/releases/latest')
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (release) {
+      if (!release || !release.assets) return;
+      var setup = release.assets.find(function (a) { return /setup\.exe$/i.test(a.name); });
+      var zip = release.assets.find(function (a) { return /\.zip$/i.test(a.name); });
+      var main = setup || zip;
+      if (main) {
+        document.getElementById('download').href = main.browser_download_url;
+        document.getElementById('download-2').href = main.browser_download_url;
+      }
+      if (zip && setup) document.getElementById('download-zip').href = zip.browser_download_url;
+      if (release.tag_name) document.getElementById('version').textContent = ' · ' + release.tag_name;
+    })
+    .catch(function () { /* offline or rate-limited: the default links still work */ });
+})();
+</script>
+</body>
+</html>

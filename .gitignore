@@ -50,3 +50,7 @@ x64/
 # ZIP and Executable files
 *.zip
 *.exe
+
+# Local sandboxes and build output
+.scratch/
+dist/

@@ -1,0 +1,119 @@
+<UserControl x:Class="ReduxInstaller.Views.OnboardingView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:ReduxInstaller.Controls"
+             xmlns:u="clr-namespace:ReduxInstaller.Utilities">
+    <Grid Background="{StaticResource BgBaseBrush}">
+
+        <Canvas ClipToBounds="True" IsHitTestVisible="False">
+            <Ellipse Width="1000" Height="1000" Canvas.Left="-380" Canvas.Top="-480" Fill="{DynamicResource AccentGlowBrush}"/>
+            <Ellipse Width="900" Height="900" Canvas.Right="-340" Canvas.Bottom="-420" Fill="{DynamicResource AccentGlowBrush2}"/>
+        </Canvas>
+
+        <Border x:Name="CardHost" Style="{StaticResource Card}" Width="640" Padding="40,34,40,30" CornerRadius="26"
+                HorizontalAlignment="Center" VerticalAlignment="Center" WindowChrome.IsHitTestVisibleInChrome="True">
+            <Border.Effect>
+                <DropShadowEffect BlurRadius="70" ShadowDepth="20" Direction="270" Opacity="0.5" Color="Black"/>
+            </Border.Effect>
+            <StackPanel>
+
+                <!-- Progress -->
+                <Grid Margin="0,0,0,26">
+                    <StackPanel x:Name="Dots" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border Width="34" Height="5" CornerRadius="3" Margin="0,0,6,0"/>
+                        <Border Width="34" Height="5" CornerRadius="3" Margin="0,0,6,0"/>
+                        <Border Width="34" Height="5" CornerRadius="3"/>
+                    </StackPanel>
+                    <TextBlock x:Name="StepText" Style="{StaticResource Caption}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                </Grid>
+
+                <Grid MinHeight="330">
+
+                    <!-- 1. Welcome + language -->
+                    <StackPanel x:Name="StepLanguage">
+                        <Border Width="64" Height="64" CornerRadius="19" Background="{DynamicResource AccentGradient}" HorizontalAlignment="Left">
+                            <TextBlock Text="R" FontSize="37" FontWeight="Black" Foreground="White"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" Margin="1,-3,0,0"/>
+                        </Border>
+                        <TextBlock Text="{u:Loc OnboardWelcomeTitle}" Style="{StaticResource Display}" FontSize="30" LineHeight="38" Margin="0,22,0,0"/>
+                        <TextBlock Text="{u:Loc OnboardWelcomeText}" Style="{StaticResource Body}" FontSize="14.5" LineHeight="22" Margin="0,8,0,0"/>
+
+                        <TextBlock Text="{u:Loc SettingsLanguage}" Style="{StaticResource SectionLabel}" Margin="2,30,0,9"/>
+                        <Border Style="{StaticResource SegmentHost}">
+                            <StackPanel x:Name="Languages" Orientation="Horizontal"/>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- 2. Game folder -->
+                    <StackPanel x:Name="StepGame" Visibility="Collapsed">
+                        <Border Style="{StaticResource IconTile}" Width="52" Height="52" CornerRadius="16" HorizontalAlignment="Left">
+                            <Path Data="{StaticResource IconGamepad}" Style="{StaticResource IconPath}" Width="24" Height="24"/>
+                        </Border>
+                        <TextBlock Text="{u:Loc OnboardGameTitle}" Style="{StaticResource H1}" TextWrapping="Wrap" Margin="0,18,0,0"/>
+                        <TextBlock Text="{u:Loc OnboardGameText}" Style="{StaticResource Body}" FontSize="14" LineHeight="21" Margin="0,6,0,0"/>
+
+                        <Border Background="{StaticResource FillSubtleBrush}" BorderBrush="{StaticResource StrokeBrush}" BorderThickness="1"
+                                CornerRadius="16" Padding="8" Margin="0,20,0,0" MinHeight="74">
+                            <Grid>
+                                <StackPanel x:Name="GameSearching" Orientation="Horizontal" Margin="12,0" VerticalAlignment="Center">
+                                    <c:ProgressRing Width="26" Height="26" Thickness="3.5" IsIndeterminate="True"/>
+                                    <TextBlock Text="{u:Loc OnboardGameSearching}" Style="{StaticResource Body}" VerticalAlignment="Center" Margin="14,0,0,0"/>
+                                </StackPanel>
+
+                                <Grid x:Name="GameMissing" Margin="12,6" VerticalAlignment="Center" Visibility="Collapsed">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Path Data="{StaticResource IconAlert}" Fill="{StaticResource WarningBrush}" Stretch="Uniform" Width="22" Height="22" VerticalAlignment="Top" Margin="0,2,0,0"/>
+                                    <StackPanel Grid.Column="1" Margin="14,0,0,0">
+                                        <TextBlock Text="{u:Loc OnboardGameMissingTitle}" Style="{StaticResource H3}"/>
+                                        <TextBlock Text="{u:Loc OnboardGameMissingText}" Style="{StaticResource Body}" FontSize="13" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Grid>
+
+                                <ScrollViewer x:Name="GameFoundScroll" MaxHeight="142" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                                    <StackPanel x:Name="GameList"/>
+                                </ScrollViewer>
+                            </Grid>
+                        </Border>
+
+                        <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                            <Button Style="{StaticResource BtnSecondary}" u:Ui.Icon="{StaticResource IconFolder}" Content="{u:Loc ActionBrowse}" Click="Browse_Click"/>
+                            <Button x:Name="SearchAgainButton" Style="{StaticResource BtnGhost}" Height="40" Margin="6,0,0,0" u:Ui.Icon="{StaticResource IconSearch}" u:Ui.IconSize="14"
+                                    Content="{u:Loc OnboardGameSearchAgain}" Click="SearchAgain_Click"/>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <!-- 3. Colour + what is next -->
+                    <StackPanel x:Name="StepLook" Visibility="Collapsed">
+                        <Border Style="{StaticResource IconTile}" Width="52" Height="52" CornerRadius="16" HorizontalAlignment="Left">
+                            <Path Data="{StaticResource IconPalette}" Style="{StaticResource IconPath}" Width="24" Height="24"/>
+                        </Border>
+                        <TextBlock Text="{u:Loc OnboardLookTitle}" Style="{StaticResource H1}" TextWrapping="Wrap" Margin="0,18,0,0"/>
+                        <TextBlock Text="{u:Loc OnboardLookText}" Style="{StaticResource Body}" FontSize="14" LineHeight="21" Margin="0,6,0,0"/>
+
+                        <StackPanel x:Name="Swatches" Orientation="Horizontal" Margin="-4,18,0,0"/>
+
+                        <Border Style="{StaticResource Divider}" Margin="0,22,0,18"/>
+
+                        <StackPanel x:Name="Tips"/>
+                    </StackPanel>
+                </Grid>
+
+                <!-- Footer -->
+                <Grid Margin="0,26,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Button x:Name="BackButton" Style="{StaticResource BtnGhost}" Height="48" Content="{u:Loc OnboardBack}" Click="Back_Click"/>
+                    <Button x:Name="SkipButton" Grid.Column="2" Style="{StaticResource BtnGhost}" Height="48" Margin="0,0,8,0" Content="{u:Loc OnboardSkip}" Click="Skip_Click"/>
+                    <Button x:Name="NextButton" Grid.Column="3" Style="{StaticResource BtnPrimaryLarge}" MinWidth="150" u:Ui.Icon="{StaticResource IconArrowRight}" Click="Next_Click"/>
+                </Grid>
+            </StackPanel>
+        </Border>
+    </Grid>
+</UserControl>

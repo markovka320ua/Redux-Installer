@@ -45,7 +45,7 @@
                         </Border>
                         <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
                             <TextBlock Text="Redux Installer" FontSize="15" FontWeight="Bold" Foreground="{StaticResource TextBrush}"/>
-                            <TextBlock x:Name="VersionText" Text="v4.0.0" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" Margin="0,1,0,0"/>
+                            <TextBlock x:Name="VersionText" Text="v4.1.0" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" Margin="0,1,0,0"/>
                         </StackPanel>
                     </StackPanel>
 
@@ -59,7 +59,11 @@
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto"/>
                                     <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
+                                <Path x:Name="GameSwitchIcon" Grid.Column="2" Data="{StaticResource IconSwap}" Fill="{StaticResource TextMutedBrush}"
+                                      Stretch="Uniform" Width="14" Height="14" VerticalAlignment="Center" Margin="8,0,0,0"
+                                      Visibility="Collapsed" ToolTip="{u:Loc SwitchTitle}"/>
                                 <Grid Width="10" Height="10" VerticalAlignment="Top" Margin="0,5,10,0">
                                     <Ellipse x:Name="GameDotGlow" Fill="{StaticResource SuccessBrush}" Opacity="0.3" Margin="-4"/>
                                     <Ellipse x:Name="GameDot" Fill="{StaticResource SuccessBrush}"/>
@@ -118,15 +122,19 @@
                     <RowDefinition Height="*"/>
                 </Grid.RowDefinitions>
 
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,6,6,0">
-                    <Button Style="{StaticResource BtnCaption}" u:Ui.Icon="M0,5.5 H10" Click="Minimize_Click" ToolTip="{u:Loc CaptionMinimize}"/>
-                    <Button x:Name="MaximizeButton" Style="{StaticResource BtnCaption}" u:Ui.Icon="M0.5,0.5 H9.5 V9.5 H0.5 Z" Click="Maximize_Click" ToolTip="{u:Loc CaptionMaximize}"/>
-                    <Button Style="{StaticResource BtnCaptionClose}" u:Ui.Icon="M0,0 L10,10 M10,0 L0,10" Click="Close_Click" ToolTip="{u:Loc CaptionClose}"/>
-                </StackPanel>
-
                 <ContentControl x:Name="PageHost" Grid.Row="1" Focusable="False"/>
             </Grid>
         </Grid>
+
+        <!-- ======================= First-run wizard ======================= -->
+        <ContentControl x:Name="OnboardingLayer" Visibility="Collapsed" Focusable="False"/>
+
+        <!-- Caption buttons: above the pages and the wizard -->
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,6,6,0">
+            <Button Style="{StaticResource BtnCaption}" u:Ui.Icon="M0,5.5 H10" Click="Minimize_Click" ToolTip="{u:Loc CaptionMinimize}"/>
+            <Button x:Name="MaximizeButton" Style="{StaticResource BtnCaption}" u:Ui.Icon="M0.5,0.5 H9.5 V9.5 H0.5 Z" Click="Maximize_Click" ToolTip="{u:Loc CaptionMaximize}"/>
+            <Button Style="{StaticResource BtnCaptionClose}" u:Ui.Icon="M0,0 L10,10 M10,0 L0,10" Click="Close_Click" ToolTip="{u:Loc CaptionClose}"/>
+        </StackPanel>
 
         <!-- ======================= Drop overlay ======================= -->
         <Grid x:Name="DropOverlay" Visibility="Collapsed" IsHitTestVisible="False" Background="#D909090E">

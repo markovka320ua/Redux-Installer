@@ -21,6 +21,9 @@ namespace ReduxInstaller.Views
             BuildSpeeds();
 
             UpdatesToggle.IsChecked = _settings.CheckUpdatesOnStart;
+            AutoUpdateToggle.IsChecked = _settings.AutoUpdate;
+            AutoUpdateToggle.IsEnabled = _settings.CheckUpdatesOnStart;
+            KeepArchivesToggle.IsChecked = _settings.KeepArchives;
             TrayToggle.IsChecked = _settings.MinimizeToTray;
 
             var elevated = IsElevated();
@@ -30,9 +33,15 @@ namespace ReduxInstaller.Views
             Loaded += (_, _) =>
             {
                 AppState.Instance.Changed += OnStateChanged;
+                LibraryService.Instance.Changed += OnLibraryChanged;
                 RenderGame();
+                RenderLibrary();
             };
-            Unloaded += (_, _) => AppState.Instance.Changed -= OnStateChanged;
+            Unloaded += (_, _) =>
+            {
+                AppState.Instance.Changed -= OnStateChanged;
+                LibraryService.Instance.Changed -= OnLibraryChanged;
+            };
         }
 
         private void OnStateChanged(object? sender, EventArgs e) => RenderGame();
@@ -47,7 +56,138 @@ namespace ReduxInstaller.Views
             PathDot.Fill = Ui.Res<Brush>(state.IsGameFound ? "SuccessBrush" : "WarningBrush");
             PathChipText.Text = state.IsGameFound ? state.PlatformName : L.T("TileGameMissing");
             OpenGameButton.Visibility = state.IsGameFound ? Visibility.Visible : Visibility.Collapsed;
+            PathChipText.Text = state.IsGameFound ? GameFolderActions.DescribeShort(path!) : L.T("TileGameMissing");
+
+            RenderFolders(path);
         }
+
+        /// <summary>Known copies of the game: click to switch, cross to forget.</summary>
+        private void RenderFolders(string? active)
+        {
+            var folders = _settings.GetGameFolders();
+            FoldersPanel.Visibility = folders.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+            FoldersList.Children.Clear();
+            if (folders.Count <= 1) return;
+
+            foreach (var folder in folders)
+            {
+                var isActive = string.Equals(folder, active, StringComparison.OrdinalIgnoreCase);
+
+                var grid = new Grid();
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                var dot = new Border
+                {
+                    Width = 18,
+                    Height = 18,
+                    CornerRadius = new CornerRadius(9),
+                    BorderThickness = new Thickness(isActive ? 5.5 : 1.5),
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                dot.SetResourceReference(Border.BorderBrushProperty, isActive ? "AccentBrush" : "StrokeStrongBrush");
+                grid.Children.Add(dot);
+
+                var texts = new StackPanel { Margin = new Thickness(12, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
+                texts.Children.Add(new TextBlock { Text = GameFolderActions.DescribeShort(folder), FontSize = 13, FontWeight = FontWeights.SemiBold });
+                texts.Children.Add(new TextBlock
+                {
+                    Text = folder,
+                    Style = Ui.Res<Style>("Caption"),
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    TextWrapping = TextWrapping.NoWrap,
+                    Margin = new Thickness(0, 1, 0, 0)
+                });
+                Grid.SetColumn(texts, 1);
+                grid.Children.Add(texts);
+
+                if (!isActive)
+                {
+                    var forget = new Button
+                    {
+                        Style = Ui.Res<Style>("BtnIcon"),
+                        Width = 30,
+                        Height = 30,
+                        Background = Brushes.Transparent,
+                        ToolTip = L.T("SettingsFolderForget")
+                    };
+                    Ui.SetIcon(forget, Ui.Res<Geometry>("IconClose"));
+                    Ui.SetIconSize(forget, 10);
+                    forget.Click += (_, e) =>
+                    {
+                        e.Handled = true;
+                        _settings.RemoveGameFolder(folder);
+                        RenderGame();
+                    };
+                    Grid.SetColumn(forget, 2);
+                    grid.Children.Add(forget);
+                }
+
+                var row = new Border
+                {
+                    CornerRadius = new CornerRadius(12),
+                    Padding = new Thickness(13, 10, 8, 10),
+                    Margin = new Thickness(0, 0, 0, 6),
+                    BorderThickness = new Thickness(1),
+                    Cursor = System.Windows.Input.Cursors.Hand,
+                    Child = grid
+                };
+                row.SetResourceReference(Border.BackgroundProperty, isActive ? "AccentSofterBrush" : "FillSubtleBrush");
+                row.SetResourceReference(Border.BorderBrushProperty, isActive ? "AccentBorderBrush" : "StrokeBrush");
+                row.MouseLeftButtonUp += async (_, _) =>
+                {
+                    if (!isActive) await GameFolderActions.SwitchAsync(folder);
+                };
+
+                FoldersList.Children.Add(row);
+            }
+        }
+
+        #region Library
+
+        private void OnLibraryChanged(object? sender, EventArgs e) => Dispatcher.Invoke(RenderLibrary);
+
+        private void RenderLibrary()
+        {
+            var library = LibraryService.Instance;
+            var entries = library.Entries;
+            LibraryText.Text = entries.Count == 0
+                ? library.Folder
+                : $"{L.F("SettingsLibrarySize", entries.Count, Fmt.Bytes(entries.Sum(e => e.Size)))}  ·  {library.Folder}";
+            LibraryText.ToolTip = library.Folder;
+            LibraryClearButton.IsEnabled = entries.Count > 0;
+        }
+
+        private void KeepArchivesToggle_Click(object sender, RoutedEventArgs e) => _settings.KeepArchives = KeepArchivesToggle.IsChecked == true;
+
+        private void LibraryFolder_Click(object sender, RoutedEventArgs e)
+        {
+            var dialog = new Microsoft.Win32.OpenFolderDialog { Title = L.T("SettingsLibraryFolder") };
+            var current = LibraryService.Instance.Folder;
+            if (Directory.Exists(current)) dialog.InitialDirectory = current;
+            if (dialog.ShowDialog() != true) return;
+
+            _settings.LibraryFolder = dialog.FolderName;
+            RenderLibrary();
+            NotificationService.Instance.ShowInfo(L.T("SettingsLibraryMovedTitle"), L.T("SettingsLibraryMovedText"));
+        }
+
+        private async void LibraryClear_Click(object sender, RoutedEventArgs e)
+        {
+            var library = LibraryService.Instance;
+            var confirmed = await NotificationService.Instance.ConfirmAsync(
+                L.T("LibraryClearTitle"),
+                L.F("LibraryClearMessage", library.Entries.Count, Fmt.Bytes(library.TotalBytes)),
+                L.T("SettingsLibraryClear"),
+                danger: true);
+            if (!confirmed) return;
+
+            var freed = await Task.Run(() => library.Clear());
+            NotificationService.Instance.ShowSuccess(L.T("SettingsCacheDone"), L.F("SettingsCacheFreed", Fmt.Bytes(freed)));
+        }
+
+        #endregion
 
         #region Appearance
 
@@ -119,7 +259,13 @@ namespace ReduxInstaller.Views
             }
         }
 
-        private void UpdatesToggle_Click(object sender, RoutedEventArgs e) => _settings.CheckUpdatesOnStart = UpdatesToggle.IsChecked == true;
+        private void UpdatesToggle_Click(object sender, RoutedEventArgs e)
+        {
+            _settings.CheckUpdatesOnStart = UpdatesToggle.IsChecked == true;
+            AutoUpdateToggle.IsEnabled = _settings.CheckUpdatesOnStart;
+        }
+
+        private void AutoUpdateToggle_Click(object sender, RoutedEventArgs e) => _settings.AutoUpdate = AutoUpdateToggle.IsChecked == true;
 
         private void TrayToggle_Click(object sender, RoutedEventArgs e) => _settings.MinimizeToTray = TrayToggle.IsChecked == true;
 

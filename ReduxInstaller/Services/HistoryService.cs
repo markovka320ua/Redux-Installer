@@ -6,6 +6,7 @@ namespace ReduxInstaller.Services
     {
         public const string Installed = "install";
         public const string Removed = "remove";
+        public const string Repaired = "repair";
 
         public DateTime TimeUtc { get; set; }
         public string Action { get; set; } = Installed;

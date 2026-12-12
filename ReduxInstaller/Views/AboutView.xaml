@@ -84,7 +84,7 @@
                     <UniformGrid Columns="2" Margin="-8,0,-8,-8">
                         <Grid Margin="8">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                            <Border Style="{StaticResource IconTile}" VerticalAlignment="Top"><Path Data="{StaticResource IconShield}" Style="{StaticResource IconPath}"/></Border>
+                            <Border Style="{StaticResource IconTile}" VerticalAlignment="Top"><Path Data="{StaticResource IconArchive}" Style="{StaticResource IconPath}"/></Border>
                             <StackPanel Grid.Column="1" Margin="14,0,0,0">
                                 <TextBlock Text="{u:Loc New1Title}" Style="{StaticResource NewTitle}"/>
                                 <TextBlock Text="{u:Loc New1Text}" Style="{StaticResource NewText}"/>
@@ -92,7 +92,7 @@
                         </Grid>
                         <Grid Margin="8">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                            <Border Style="{StaticResource IconTile}" VerticalAlignment="Top"><Path Data="{StaticResource IconRestore}" Style="{StaticResource IconPath}"/></Border>
+                            <Border Style="{StaticResource IconTile}" VerticalAlignment="Top"><Path Data="{StaticResource IconWrench}" Style="{StaticResource IconPath}"/></Border>
                             <StackPanel Grid.Column="1" Margin="14,0,0,0">
                                 <TextBlock Text="{u:Loc New2Title}" Style="{StaticResource NewTitle}"/>
                                 <TextBlock Text="{u:Loc New2Text}" Style="{StaticResource NewText}"/>
@@ -100,7 +100,7 @@
                         </Grid>
                         <Grid Margin="8">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                            <Border Style="{StaticResource IconTile}" VerticalAlignment="Top"><Path Data="{StaticResource IconDownload}" Style="{StaticResource IconPath}"/></Border>
+                            <Border Style="{StaticResource IconTile}" VerticalAlignment="Top"><Path Data="{StaticResource IconTune}" Style="{StaticResource IconPath}"/></Border>
                             <StackPanel Grid.Column="1" Margin="14,0,0,0">
                                 <TextBlock Text="{u:Loc New3Title}" Style="{StaticResource NewTitle}"/>
                                 <TextBlock Text="{u:Loc New3Text}" Style="{StaticResource NewText}"/>
@@ -108,7 +108,7 @@
                         </Grid>
                         <Grid Margin="8">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                            <Border Style="{StaticResource IconTile}" VerticalAlignment="Top"><Path Data="{StaticResource IconFile}" Style="{StaticResource IconPath}"/></Border>
+                            <Border Style="{StaticResource IconTile}" VerticalAlignment="Top"><Path Data="{StaticResource IconSwap}" Style="{StaticResource IconPath}"/></Border>
                             <StackPanel Grid.Column="1" Margin="14,0,0,0">
                                 <TextBlock Text="{u:Loc New4Title}" Style="{StaticResource NewTitle}"/>
                                 <TextBlock Text="{u:Loc New4Text}" Style="{StaticResource NewText}"/>
@@ -116,7 +116,7 @@
                         </Grid>
                         <Grid Margin="8">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                            <Border Style="{StaticResource IconTile}" VerticalAlignment="Top"><Path Data="{StaticResource IconBolt}" Style="{StaticResource IconPath}"/></Border>
+                            <Border Style="{StaticResource IconTile}" VerticalAlignment="Top"><Path Data="{StaticResource IconSearch}" Style="{StaticResource IconPath}"/></Border>
                             <StackPanel Grid.Column="1" Margin="14,0,0,0">
                                 <TextBlock Text="{u:Loc New5Title}" Style="{StaticResource NewTitle}"/>
                                 <TextBlock Text="{u:Loc New5Text}" Style="{StaticResource NewText}"/>
@@ -124,7 +124,7 @@
                         </Grid>
                         <Grid Margin="8">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                            <Border Style="{StaticResource IconTile}" VerticalAlignment="Top"><Path Data="{StaticResource IconPalette}" Style="{StaticResource IconPath}"/></Border>
+                            <Border Style="{StaticResource IconTile}" VerticalAlignment="Top"><Path Data="{StaticResource IconRefresh}" Style="{StaticResource IconPath}"/></Border>
                             <StackPanel Grid.Column="1" Margin="14,0,0,0">
                                 <TextBlock Text="{u:Loc New6Title}" Style="{StaticResource NewTitle}"/>
                                 <TextBlock Text="{u:Loc New6Text}" Style="{StaticResource NewText}"/>

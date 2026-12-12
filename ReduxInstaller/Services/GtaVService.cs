@@ -267,6 +267,19 @@ namespace ReduxInstaller.Services
             }
         }
 
+        /// <summary>GTA V Enhanced (2025) ships GTA5_Enhanced.exe; everything else is the classic "Legacy" edition.</summary>
+        public bool IsEnhanced(string? path)
+        {
+            try
+            {
+                return !string.IsNullOrWhiteSpace(path) && File.Exists(Path.Combine(path, "GTA5_Enhanced.exe"));
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         public GamePlatform DetectPlatform(string? path)
         {
             if (string.IsNullOrEmpty(path)) return GamePlatform.Unknown;

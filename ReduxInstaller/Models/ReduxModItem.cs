@@ -95,6 +95,72 @@ namespace ReduxInstaller.Models
             }
         }
 
+        private bool _isNew;
+
+        /// <summary>True when this entry appeared in the catalog after the user last looked at it.</summary>
+        [JsonIgnore]
+        public bool IsNew
+        {
+            get => _isNew;
+            set
+            {
+                if (_isNew == value) return;
+                _isNew = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsNew)));
+            }
+        }
+
+        private bool _isDownloaded;
+
+        /// <summary>True when the archive is already in the library (installing needs no download).</summary>
+        [JsonIgnore]
+        public bool IsDownloaded
+        {
+            get => _isDownloaded;
+            set
+            {
+                if (_isDownloaded == value) return;
+                _isDownloaded = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsDownloaded)));
+            }
+        }
+
+        /// <summary>Stable identity of the entry: its id, or the title when the catalog has no id.</summary>
+        [JsonIgnore]
+        public string Key => string.IsNullOrWhiteSpace(Id) ? Title : Id;
+
+        /// <summary>"1.95 GB" → bytes (0 when the size is missing or unreadable). Used for sorting.</summary>
+        [JsonIgnore]
+        public long SizeBytes
+        {
+            get
+            {
+                if (string.IsNullOrWhiteSpace(Size)) return 0;
+
+                var text = Size.Trim().Replace(',', '.');
+                var split = 0;
+                while (split < text.Length && (char.IsDigit(text[split]) || text[split] == '.')) split++;
+
+                if (!double.TryParse(text[..split], System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture, out var number))
+                {
+                    return 0;
+                }
+
+                var unit = text[split..].Trim().ToUpperInvariant();
+                double factor = unit switch
+                {
+                    "KB" or "КБ" => 1024d,
+                    "MB" or "МБ" => 1024d * 1024,
+                    "GB" or "ГБ" => 1024d * 1024 * 1024,
+                    "TB" or "ТБ" => 1024d * 1024 * 1024 * 1024,
+                    _ => 1d
+                };
+
+                return (long)(number * factor);
+            }
+        }
+
         public event PropertyChangedEventHandler? PropertyChanged;
     }
 }

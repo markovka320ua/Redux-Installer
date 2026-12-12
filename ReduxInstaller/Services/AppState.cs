@@ -16,6 +16,10 @@ namespace ReduxInstaller.Services
         public string? GtaPath { get; private set; }
         public bool IsGameFound { get; private set; }
         public GamePlatform Platform { get; private set; }
+        public bool IsEnhanced { get; private set; }
+
+        /// <summary>"GTA V" or "GTA V Enhanced".</summary>
+        public string GameName => IsEnhanced ? "GTA V Enhanced" : "GTA V";
         public long FreeBytes { get; private set; }
         public long TotalBytes { get; private set; }
 
@@ -43,6 +47,7 @@ namespace ReduxInstaller.Services
                 {
                     Found = found,
                     Platform = found ? _gta.DetectPlatform(path) : GamePlatform.Unknown,
+                    Enhanced = found && _gta.IsEnhanced(path),
                     Free = found ? _gta.GetAvailableDiskSpace(path!) : 0,
                     Total = found ? _gta.GetTotalDiskSpace(path!) : 0,
                     Manifest = manifest,
@@ -56,6 +61,7 @@ namespace ReduxInstaller.Services
             GtaPath = path;
             IsGameFound = snapshot.Found;
             Platform = snapshot.Platform;
+            IsEnhanced = snapshot.Enhanced;
             FreeBytes = snapshot.Free;
             TotalBytes = snapshot.Total;
             Manifest = snapshot.Manifest;

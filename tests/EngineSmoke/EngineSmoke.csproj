@@ -19,6 +19,9 @@
     <Compile Include="..\..\ReduxInstaller\Services\DownloadService.cs" Link="Engine\DownloadService.cs" />
     <Compile Include="..\..\ReduxInstaller\Services\GtaVService.cs" Link="Engine\GtaVService.cs" />
     <Compile Include="..\..\ReduxInstaller\Services\FpsOptimizerService.cs" Link="Engine\FpsOptimizerService.cs" />
+    <Compile Include="..\..\ReduxInstaller\Services\SettingsService.cs" Link="Engine\SettingsService.cs" />
+    <Compile Include="..\..\ReduxInstaller\Services\LibraryService.cs" Link="Engine\LibraryService.cs" />
+    <Compile Include="..\..\ReduxInstaller\Services\GameCacheService.cs" Link="Engine\GameCacheService.cs" />
     <Compile Include="..\..\ReduxInstaller\Utilities\Fmt.cs" Link="Engine\Fmt.cs" />
   </ItemGroup>
 </Project>

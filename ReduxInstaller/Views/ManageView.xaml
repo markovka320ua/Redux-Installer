@@ -96,8 +96,12 @@
                                 <TextBlock x:Name="HealthTitle" Style="{StaticResource H3}" FontSize="15.5" Margin="0,14,0,0"/>
                                 <TextBlock x:Name="HealthText" Style="{StaticResource Body}" FontSize="13" Margin="0,4,0,0"/>
                             </StackPanel>
-                            <Button x:Name="RecheckButton" Grid.Row="1" Style="{StaticResource BtnSecondary}" u:Ui.Icon="{StaticResource IconRefresh}"
-                                    Content="{u:Loc ActionRecheck}" HorizontalAlignment="Left" Margin="0,16,0,0" Click="Recheck_Click"/>
+                            <WrapPanel Grid.Row="1" Margin="0,16,0,-8">
+                                <Button x:Name="RepairButton" Style="{StaticResource BtnPrimary}" u:Ui.Icon="{StaticResource IconWrench}"
+                                        Content="{u:Loc ActionRepair}" Margin="0,0,10,8" Visibility="Collapsed" Click="Repair_Click"/>
+                                <Button x:Name="RecheckButton" Style="{StaticResource BtnSecondary}" u:Ui.Icon="{StaticResource IconRefresh}"
+                                        Content="{u:Loc ActionRecheck}" Margin="0,0,0,8" Click="Recheck_Click"/>
+                            </WrapPanel>
                         </Grid>
                     </Border>
 

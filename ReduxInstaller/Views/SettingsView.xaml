@@ -48,6 +48,11 @@
                         <Button x:Name="OpenGameButton" Style="{StaticResource BtnGhost}" Height="40" Margin="6,0,0,0" u:Ui.Icon="{StaticResource IconOpenNew}" u:Ui.IconSize="14"
                                 Content="{u:Loc ActionOpenFolder}" Click="OpenGame_Click"/>
                     </StackPanel>
+                    <!-- Other known copies of the game (Legacy / Enhanced) -->
+                    <StackPanel x:Name="FoldersPanel" Margin="55,18,0,0" Visibility="Collapsed">
+                        <TextBlock Text="{u:Loc SettingsFoldersTitle}" Style="{StaticResource Caption}" Margin="0,0,0,8"/>
+                        <StackPanel x:Name="FoldersList"/>
+                    </StackPanel>
                 </StackPanel>
             </Border>
 
@@ -145,10 +150,71 @@
                             <Path Data="{StaticResource IconDownload}" Style="{StaticResource IconPath}"/>
                         </Border>
                         <StackPanel Grid.Column="1" Margin="15,0,12,0" VerticalAlignment="Center">
+                            <TextBlock Text="{u:Loc SettingsAutoUpdate}" Style="{StaticResource RowTitle}"/>
+                            <TextBlock Text="{u:Loc SettingsAutoUpdateText}" Style="{StaticResource RowText}"/>
+                        </StackPanel>
+                        <CheckBox x:Name="AutoUpdateToggle" Grid.Column="2" Style="{StaticResource Toggle}" Click="AutoUpdateToggle_Click"/>
+                    </Grid>
+
+                    <Border Style="{StaticResource Divider}" Margin="0,18,0,18"/>
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Style="{StaticResource IconTile}">
+                            <Path Data="{StaticResource IconDownload}" Style="{StaticResource IconPath}"/>
+                        </Border>
+                        <StackPanel Grid.Column="1" Margin="15,0,12,0" VerticalAlignment="Center">
                             <TextBlock Text="{u:Loc SettingsTray}" Style="{StaticResource RowTitle}"/>
                             <TextBlock Text="{u:Loc SettingsTrayText}" Style="{StaticResource RowText}"/>
                         </StackPanel>
                         <CheckBox x:Name="TrayToggle" Grid.Column="2" Style="{StaticResource Toggle}" Click="TrayToggle_Click"/>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- ======================= Library ======================= -->
+            <TextBlock Text="{u:Loc SettingsLibrary}" Style="{StaticResource SectionLabel}" Margin="4,22,0,8"/>
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Style="{StaticResource IconTile}">
+                            <Path Data="{StaticResource IconArchive}" Style="{StaticResource IconPath}"/>
+                        </Border>
+                        <StackPanel Grid.Column="1" Margin="15,0,12,0" VerticalAlignment="Center">
+                            <TextBlock Text="{u:Loc SettingsKeepArchives}" Style="{StaticResource RowTitle}"/>
+                            <TextBlock Text="{u:Loc SettingsKeepArchivesText}" Style="{StaticResource RowText}"/>
+                        </StackPanel>
+                        <CheckBox x:Name="KeepArchivesToggle" Grid.Column="2" Style="{StaticResource Toggle}" Click="KeepArchivesToggle_Click"/>
+                    </Grid>
+
+                    <Border Style="{StaticResource Divider}" Margin="0,18,0,18"/>
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Style="{StaticResource IconTile}">
+                            <Path Data="{StaticResource IconFolder}" Style="{StaticResource IconPath}"/>
+                        </Border>
+                        <StackPanel Grid.Column="1" Margin="15,0,12,0" VerticalAlignment="Center">
+                            <TextBlock Text="{u:Loc SettingsLibraryFolder}" Style="{StaticResource RowTitle}"/>
+                            <TextBlock x:Name="LibraryText" Style="{StaticResource RowText}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Style="{StaticResource BtnSecondary}" Content="{u:Loc SettingsLibraryChange}" Click="LibraryFolder_Click"/>
+                            <Button x:Name="LibraryClearButton" Style="{StaticResource BtnSecondary}" Content="{u:Loc SettingsLibraryClear}" Margin="10,0,0,0" Click="LibraryClear_Click"/>
+                        </StackPanel>
                     </Grid>
                 </StackPanel>
             </Border>

@@ -101,6 +101,60 @@
                 </Border>
             </Grid>
 
+            <!-- Custom preset -->
+            <Border Style="{StaticResource Card}" Margin="0,14,0,0" CornerRadius="22">
+                <StackPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Style="{StaticResource IconTile}">
+                            <Path Data="{StaticResource IconTune}" Style="{StaticResource IconPath}"/>
+                        </Border>
+                        <StackPanel Grid.Column="1" Margin="15,0,15,0" VerticalAlignment="Center">
+                            <TextBlock Text="{u:Loc CustomPresetTitle}" Style="{StaticResource H3}"/>
+                            <TextBlock Text="{u:Loc CustomPresetText}" Style="{StaticResource Body}" FontSize="13" Margin="0,2,0,0"/>
+                        </StackPanel>
+                        <Button x:Name="CustomToggle" Grid.Column="2" Style="{StaticResource BtnSecondary}" u:Ui.Icon="{StaticResource IconTune}"
+                                Content="{u:Loc CustomPresetOpen}" VerticalAlignment="Center" Click="CustomToggle_Click"/>
+                    </Grid>
+
+                    <StackPanel x:Name="CustomBody" Visibility="Collapsed" Margin="0,20,0,0">
+                        <Border Style="{StaticResource Divider}" Margin="0,0,0,18"/>
+                        <UniformGrid x:Name="CustomOptions" Columns="2" Margin="-12,0,-12,0"/>
+                        <WrapPanel Margin="0,10,0,-8">
+                            <Button x:Name="CustomApplyButton" Style="{StaticResource BtnPrimary}" u:Ui.Icon="{StaticResource IconCheck}"
+                                    Content="{u:Loc CustomPresetApply}" Margin="0,0,10,8" Click="CustomApply_Click"/>
+                            <Button Style="{StaticResource BtnSecondary}" Content="{u:Loc CustomPresetFromMax}" Margin="0,0,10,8" Click="CustomFromMax_Click"/>
+                            <Button Style="{StaticResource BtnSecondary}" Content="{u:Loc CustomPresetFromBalanced}" Margin="0,0,10,8" Click="CustomFromBalanced_Click"/>
+                            <Button x:Name="CustomFromGameButton" Style="{StaticResource BtnGhost}" Height="40" Content="{u:Loc CustomPresetFromGame}" Margin="0,0,0,8" Click="CustomFromGame_Click"/>
+                        </WrapPanel>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- Shader cache -->
+            <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Border Style="{StaticResource IconTile}">
+                        <Path Data="{StaticResource IconBroom}" Style="{StaticResource IconPath}"/>
+                    </Border>
+                    <StackPanel Grid.Column="1" Margin="15,0,15,0" VerticalAlignment="Center">
+                        <TextBlock Text="{u:Loc CacheTitle}" Style="{StaticResource H3}"/>
+                        <TextBlock x:Name="CacheText" Style="{StaticResource Body}" FontSize="13" Margin="0,2,0,0"/>
+                    </StackPanel>
+                    <Button x:Name="CacheButton" Grid.Column="2" Style="{StaticResource BtnSecondary}" u:Ui.Icon="{StaticResource IconBroom}"
+                            Content="{u:Loc CacheButton}" VerticalAlignment="Center" Click="CleanCache_Click"/>
+                </Grid>
+            </Border>
+
             <!-- Restore -->
             <Border Style="{StaticResource Card}" Margin="0,14,0,0">
                 <Grid>

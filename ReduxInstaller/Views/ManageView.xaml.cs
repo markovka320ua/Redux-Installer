@@ -29,11 +29,23 @@ namespace ReduxInstaller.Views
             };
         }
 
+        private bool _repairRequested;
+
         private void OnStateChanged(object? sender, EventArgs e) => Render();
 
         private void OnCoordinatorChanged(object? sender, PropertyChangedEventArgs e)
         {
-            if (e.PropertyName == nameof(InstallCoordinator.Stage)) Render();
+            if (e.PropertyName != nameof(InstallCoordinator.Stage)) return;
+
+            if (_repairRequested && _coordinator.IsBusy)
+            {
+                // The repair really started: its progress card lives on the Install page.
+                _repairRequested = false;
+                Nav.Go(PageId.Install);
+                return;
+            }
+
+            Render();
         }
 
         private void Render()
@@ -98,6 +110,12 @@ namespace ReduxInstaller.Views
             HealthTile.Background = Ui.Res<Brush>(soft);
             HealthTitle.Text = title;
             HealthText.Text = text;
+
+            // Something is missing or was overwritten (usually by a game update): offer to put it back.
+            var damaged = health != null && !health.IsHealthy;
+            RepairButton.Visibility = Vis(damaged);
+            RepairButton.IsEnabled = !_coordinator.IsBusy;
+            if (damaged) HealthText.Text += " " + L.T("HealthRepairHint");
         }
 
         private void RenderLayers(InstallManifest manifest)
@@ -125,12 +143,14 @@ namespace ReduxInstaller.Views
             foreach (var entry in entries.Take(30))
             {
                 var installed = entry.Action == HistoryEntry.Installed;
+                var repaired = entry.Action == HistoryEntry.Repaired;
                 var name = string.IsNullOrWhiteSpace(entry.Version) ? entry.Name : $"{entry.Name} {entry.Version}";
-                var title = L.F(installed ? "HistoryInstalled" : "HistoryRemoved", name);
+                var title = L.F(repaired ? "HistoryRepaired" : installed ? "HistoryInstalled" : "HistoryRemoved", name);
                 var sub = $"{entry.TimeUtc.ToLocalTime():g}  ·  {L.F("FilesCount", entry.Files)}  ·  {Fmt.Bytes(entry.Bytes)}";
 
-                HistoryList.Children.Add(installed
-                    ? CreateRow("IconDownload", "AccentTextBrush", "AccentSoftBrush", title, sub)
+                HistoryList.Children.Add(
+                    repaired ? CreateRow("IconWrench", "SuccessBrush", "SuccessSoftBrush", title, sub)
+                    : installed ? CreateRow("IconDownload", "AccentTextBrush", "AccentSoftBrush", title, sub)
                     : CreateRow("IconTrash", "DangerBrush", "DangerSoftBrush", title, sub));
             }
         }
@@ -182,6 +202,19 @@ namespace ReduxInstaller.Views
         private async void Play_Click(object sender, RoutedEventArgs e) => await GameFolderActions.LaunchGameAsync();
 
         private async void Remove_Click(object sender, RoutedEventArgs e) => await _coordinator.RemoveAsync();
+
+        private async void Repair_Click(object sender, RoutedEventArgs e)
+        {
+            _repairRequested = true;
+            try
+            {
+                await _coordinator.RepairAsync();
+            }
+            finally
+            {
+                _repairRequested = false;
+            }
+        }
 
         private async void Recheck_Click(object sender, RoutedEventArgs e)
         {

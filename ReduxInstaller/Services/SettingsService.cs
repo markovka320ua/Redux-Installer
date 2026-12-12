@@ -14,6 +14,27 @@ namespace ReduxInstaller.Services
         public long SpeedLimitBytesPerSecond { get; set; }
         public bool MinimizeToTray { get; set; }
         public bool CheckUpdatesOnStart { get; set; } = true;
+
+        /// <summary>Download new versions in the background and apply them on the next start.</summary>
+        public bool AutoUpdate { get; set; } = true;
+
+        /// <summary>Every game folder the user has used (Legacy, Enhanced, …). <see cref="GtaVPath"/> is the active one.</summary>
+        public List<string> GameFolders { get; set; } = new();
+
+        /// <summary>Keep downloaded archives so a Redux can be re-installed without downloading it again.</summary>
+        public bool KeepArchives { get; set; } = true;
+
+        /// <summary>null = "Library" inside the app data folder.</summary>
+        public string? LibraryFolder { get; set; }
+
+        /// <summary>Catalog entries the user has already seen (for the "new" marker).</summary>
+        public List<string> SeenMods { get; set; } = new();
+        public bool SeenModsInitialized { get; set; }
+
+        /// <summary>The user's own FPS preset: settings.xml element → value.</summary>
+        public Dictionary<string, string>? CustomFpsPreset { get; set; }
+
+        public bool OnboardingDone { get; set; }
     }
 
     public class SettingsService
@@ -43,6 +64,8 @@ namespace ReduxInstaller.Services
                     var settings = JsonSerializer.Deserialize<AppSettings>(json);
                     if (settings != null)
                     {
+                        settings.GameFolders ??= new List<string>();
+                        settings.SeenMods ??= new List<string>();
                         return settings;
                     }
                 }
@@ -73,7 +96,55 @@ namespace ReduxInstaller.Services
 
         public void SetGtaVPath(string? path)
         {
-            _settings.GtaVPath = string.IsNullOrWhiteSpace(path) ? null : path.TrimEnd('\\', '/');
+            _settings.GtaVPath = Normalize(path);
+            if (_settings.GtaVPath != null) Remember(_settings.GtaVPath);
+            SaveSettings();
+        }
+
+        private static string? Normalize(string? path)
+            => string.IsNullOrWhiteSpace(path) ? null : path.Trim().TrimEnd('\\', '/');
+
+        private bool Remember(string path)
+        {
+            if (_settings.GameFolders.Any(f => string.Equals(f, path, StringComparison.OrdinalIgnoreCase))) return false;
+            _settings.GameFolders.Add(path);
+            return true;
+        }
+
+        /// <summary>Known game folders, the active one included.</summary>
+        public IReadOnlyList<string> GetGameFolders()
+        {
+            var folders = _settings.GameFolders.Where(f => !string.IsNullOrWhiteSpace(f)).ToList();
+            var active = _settings.GtaVPath;
+            if (!string.IsNullOrEmpty(active) && !folders.Any(f => string.Equals(f, active, StringComparison.OrdinalIgnoreCase)))
+            {
+                folders.Insert(0, active);
+            }
+
+            return folders;
+        }
+
+        /// <summary>Adds folders to the known list without switching to them.</summary>
+        public void AddGameFolders(IEnumerable<string> paths)
+        {
+            var changed = false;
+            foreach (var path in paths)
+            {
+                var normalized = Normalize(path);
+                if (normalized != null) changed |= Remember(normalized);
+            }
+
+            if (changed) SaveSettings();
+        }
+
+        public void RemoveGameFolder(string path)
+        {
+            _settings.GameFolders.RemoveAll(f => string.Equals(f, path, StringComparison.OrdinalIgnoreCase));
+            if (string.Equals(_settings.GtaVPath, path, StringComparison.OrdinalIgnoreCase))
+            {
+                _settings.GtaVPath = _settings.GameFolders.FirstOrDefault();
+            }
+
             SaveSettings();
         }
 
@@ -128,6 +199,36 @@ namespace ReduxInstaller.Services
         {
             get => _settings.CheckUpdatesOnStart;
             set { _settings.CheckUpdatesOnStart = value; SaveSettings(); }
+        }
+
+        public bool AutoUpdate
+        {
+            get => _settings.AutoUpdate;
+            set { _settings.AutoUpdate = value; SaveSettings(); }
+        }
+
+        public bool KeepArchives
+        {
+            get => _settings.KeepArchives;
+            set { _settings.KeepArchives = value; SaveSettings(); }
+        }
+
+        public string? LibraryFolder
+        {
+            get => string.IsNullOrWhiteSpace(_settings.LibraryFolder) ? null : _settings.LibraryFolder;
+            set { _settings.LibraryFolder = string.IsNullOrWhiteSpace(value) ? null : value; SaveSettings(); }
+        }
+
+        public bool OnboardingDone
+        {
+            get => _settings.OnboardingDone;
+            set { _settings.OnboardingDone = value; SaveSettings(); }
+        }
+
+        public Dictionary<string, string>? CustomFpsPreset
+        {
+            get => _settings.CustomFpsPreset;
+            set { _settings.CustomFpsPreset = value; SaveSettings(); }
         }
     }
 }
