@@ -1,6 +1,4 @@
-using System;
 using System.Windows;
-using ReduxInstaller.Views;
 
 namespace ReduxInstaller.Services
 {
@@ -12,89 +10,136 @@ namespace ReduxInstaller.Services
         Info
     }
 
-    public class NotificationService
+    public enum DialogChoice
     {
-        private static NotificationService? _instance;
+        Primary,
+        Secondary,
+        Dismissed
+    }
 
-        public static NotificationService Instance => _instance ??= new NotificationService();
+    public sealed class ToastMessage
+    {
+        public NotificationType Type { get; init; }
+        public string Title { get; init; } = "";
+        public string Message { get; init; } = "";
+        public bool HasMessage => !string.IsNullOrWhiteSpace(Message);
+    }
+
+    public sealed class DialogRequest
+    {
+        public NotificationType Type { get; init; } = NotificationType.Info;
+        public string Title { get; init; } = "";
+        public string Message { get; init; } = "";
+        public string PrimaryText { get; init; } = "OK";
+        public string? SecondaryText { get; init; }
+        public bool IsDanger { get; init; }
+
+        /// <summary>When set, the dialog shows a list of choices instead of the buttons.</summary>
+        public IReadOnlyList<string>? Options { get; init; }
+
+        internal TaskCompletionSource<(DialogChoice Choice, int OptionIndex)> Completion { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void Complete(DialogChoice choice, int optionIndex = -1) => Completion.TrySetResult((choice, optionIndex));
+    }
+
+    /// <summary>
+    /// UI-agnostic entry point for toasts and in-window dialogs.
+    /// MainWindow listens to the events and renders them.
+    /// </summary>
+    public sealed class NotificationService
+    {
+        public static NotificationService Instance { get; } = new();
+
+        public event Action<ToastMessage>? ToastRequested;
+        public event Action<DialogRequest>? DialogRequested;
 
         private NotificationService()
         {
         }
 
-        public void Show(string title, string message, NotificationType type)
+        public void Toast(NotificationType type, string title, string message = "")
         {
-            try
+            var toast = new ToastMessage { Type = type, Title = title, Message = message };
+            RunOnUi(() => ToastRequested?.Invoke(toast));
+        }
+
+        public void ShowSuccess(string title, string message = "") => Toast(NotificationType.Success, title, message);
+        public void ShowError(string title, string message = "") => Toast(NotificationType.Error, title, message);
+        public void ShowWarning(string title, string message = "") => Toast(NotificationType.Warning, title, message);
+        public void ShowInfo(string title, string message = "") => Toast(NotificationType.Info, title, message);
+
+        public async Task<DialogChoice> AskAsync(DialogRequest request)
+        {
+            if (DialogRequested == null)
             {
-                Application.Current.Dispatcher.Invoke(() =>
-                {
-                    var notification = new NotificationDialog(title, message, type);
-                    notification.Owner = Application.Current.MainWindow;
-                    notification.ShowDialog();
-                });
+                // No window yet – fall back to the system message box.
+                var result = MessageBox.Show(request.Message, request.Title,
+                    request.SecondaryText != null ? MessageBoxButton.OKCancel : MessageBoxButton.OK);
+                return result == MessageBoxResult.OK ? DialogChoice.Primary : DialogChoice.Dismissed;
             }
-            catch (Exception ex)
+
+            RunOnUi(() => DialogRequested?.Invoke(request));
+            return (await request.Completion.Task).Choice;
+        }
+
+        public async Task<bool> ConfirmAsync(
+            string title,
+            string message,
+            string? confirmText = null,
+            string? cancelText = null,
+            bool danger = false,
+            NotificationType type = NotificationType.Warning)
+        {
+            var loc = LocalizationService.Instance;
+            var choice = await AskAsync(new DialogRequest
             {
-                LoggingService.Instance.Error("Failed to show notification", ex);
-                // Fallback to simple message box if notification dialog fails
-                MessageBox.Show(message, title, MessageBoxButton.OK, MessageBoxImage.Information);
-            }
+                Type = type,
+                Title = title,
+                Message = message,
+                PrimaryText = confirmText ?? loc.GetString("CommonConfirm"),
+                SecondaryText = cancelText ?? loc.GetString("CommonCancel"),
+                IsDanger = danger
+            });
+
+            return choice == DialogChoice.Primary;
         }
 
-        public void ShowSuccess(string title, string message)
+        public Task AlertAsync(string title, string message, NotificationType type = NotificationType.Info)
         {
-            Show(title, message, NotificationType.Success);
-        }
-
-        public void ShowError(string title, string message)
-        {
-            Show(title, message, NotificationType.Error);
-        }
-
-        public void ShowWarning(string title, string message)
-        {
-            Show(title, message, NotificationType.Warning);
-        }
-
-        public void ShowInfo(string title, string message)
-        {
-            Show(title, message, NotificationType.Info);
-        }
-
-        public void ShowConfirm(string title, string message, Action onConfirm, Action? onCancel = null)
-        {
-            try
+            return AskAsync(new DialogRequest
             {
-                Application.Current.Dispatcher.Invoke(() =>
-                {
-                    var notification = new NotificationDialog(title, message, NotificationType.Warning, true);
-                    notification.Owner = Application.Current.MainWindow;
-                    var result = notification.ShowDialog();
-                    
-                    if (result == true)
-                    {
-                        onConfirm?.Invoke();
-                    }
-                    else
-                    {
-                        onCancel?.Invoke();
-                    }
-                });
-            }
-            catch (Exception ex)
+                Type = type,
+                Title = title,
+                Message = message,
+                PrimaryText = LocalizationService.Instance.GetString("CommonOK")
+            });
+        }
+
+        /// <summary>Returns the index of the chosen option, or -1 when the dialog was dismissed.</summary>
+        public async Task<int> ChooseAsync(string title, string message, IReadOnlyList<string> options)
+        {
+            var request = new DialogRequest
             {
-                LoggingService.Instance.Error("Failed to show confirmation dialog", ex);
-                // Fallback to simple message box if notification dialog fails
-                var result = MessageBox.Show(message, title, MessageBoxButton.YesNo, MessageBoxImage.Question);
-                if (result == MessageBoxResult.Yes)
-                {
-                    onConfirm?.Invoke();
-                }
-                else
-                {
-                    onCancel?.Invoke();
-                }
-            }
+                Type = NotificationType.Info,
+                Title = title,
+                Message = message,
+                Options = options,
+                PrimaryText = LocalizationService.Instance.GetString("CommonCancel")
+            };
+
+            if (DialogRequested == null) return -1;
+
+            RunOnUi(() => DialogRequested?.Invoke(request));
+            var (choice, index) = await request.Completion.Task;
+            return choice == DialogChoice.Primary && index >= 0 ? index : -1;
+        }
+
+        private static void RunOnUi(Action action)
+        {
+            var dispatcher = Application.Current?.Dispatcher;
+            if (dispatcher == null || dispatcher.CheckAccess()) action();
+            else dispatcher.InvokeAsync(action);
         }
     }
 }

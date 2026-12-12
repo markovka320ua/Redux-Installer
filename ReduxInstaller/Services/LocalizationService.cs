@@ -1,126 +1,114 @@
-using System;
-using System.Collections.Generic;
-using System.Globalization;
-using System.IO;
+using System.ComponentModel;
+using System.Reflection;
 using System.Text.Json;
 
 namespace ReduxInstaller.Services
 {
-    public class LocalizationService
+    /// <summary>
+    /// Strings are embedded in the EXE (Resources/Localization/&lt;culture&gt;/strings.json).
+    /// The indexer raises change notifications, so every {Loc Key} binding in XAML
+    /// switches language instantly without restarting the app.
+    /// </summary>
+    public sealed class LocalizationService : INotifyPropertyChanged
     {
-        private static LocalizationService? _instance;
-        private Dictionary<string, string>? _strings;
-        private CultureInfo _currentCulture;
+        public const string FallbackLanguage = "en-US";
 
-        public static LocalizationService Instance => _instance ??= new LocalizationService();
+        public static readonly (string Code, string Name)[] Languages =
+        {
+            ("uk-UA", "Українська"),
+            ("en-US", "English"),
+            ("ru-RU", "Русский")
+        };
 
+        private Dictionary<string, string> _strings = new();
+        private readonly Dictionary<string, string> _fallback;
+
+        public static LocalizationService Instance { get; } = new();
+
+        public event PropertyChangedEventHandler? PropertyChanged;
         public event EventHandler? LanguageChanged;
 
-        public string CurrentLanguage => _currentCulture.Name;
+        public string CurrentLanguage { get; private set; }
 
         private LocalizationService()
         {
-            var savedLang = SettingsService.Instance.GetLanguage();
-            if (string.IsNullOrEmpty(savedLang))
-            {
-                savedLang = "uk-UA";
-            }
-
-            try
-            {
-                _currentCulture = CultureInfo.GetCultureInfo(savedLang);
-            }
-            catch
-            {
-                _currentCulture = CultureInfo.GetCultureInfo("uk-UA");
-            }
-
-            LoadResources();
+            _fallback = Load(FallbackLanguage);
+            CurrentLanguage = Normalize(SettingsService.Instance.GetLanguage());
+            _strings = CurrentLanguage == FallbackLanguage ? _fallback : Load(CurrentLanguage);
         }
 
-        private void LoadResources()
+        public string this[string key] => GetString(key);
+
+        public string GetString(string key)
+        {
+            if (_strings.TryGetValue(key, out var value) && !string.IsNullOrEmpty(value)) return value;
+            if (_fallback.TryGetValue(key, out var fallback) && !string.IsNullOrEmpty(fallback)) return fallback;
+            return key;
+        }
+
+        public string Format(string key, params object?[] args)
         {
             try
             {
-                var cultureName = _currentCulture.Name;
-                var baseDir = AppDomain.CurrentDomain.BaseDirectory;
-
-                var candidatePaths = new List<string>
-                {
-                    Path.Combine(baseDir, "Resources", "Localization", cultureName, "strings.json"),
-                    Path.Combine(baseDir, "..", "..", "Resources", "Localization", cultureName, "strings.json"),
-                    Path.Combine(baseDir, "Resources", "Localization", "uk-UA", "strings.json")
-                };
-
-                string? foundFile = null;
-                foreach (var path in candidatePaths)
-                {
-                    var fullPath = Path.GetFullPath(path);
-                    if (File.Exists(fullPath))
-                    {
-                        foundFile = fullPath;
-                        break;
-                    }
-                }
-
-                if (foundFile != null)
-                {
-                    var json = File.ReadAllText(foundFile);
-                    _strings = JsonSerializer.Deserialize<Dictionary<string, string>>(json) ?? new Dictionary<string, string>();
-                    LoggingService.Instance.Info($"Localization loaded for culture '{cultureName}' from: {foundFile}");
-                }
-                else
-                {
-                    _strings = new Dictionary<string, string>();
-                    LoggingService.Instance.Warning($"Localization file not found for culture '{cultureName}'");
-                }
+                return string.Format(GetString(key), args);
             }
-            catch (Exception ex)
+            catch (FormatException)
             {
-                LoggingService.Instance.Error("Failed to load localization resources", ex);
-                _strings = new Dictionary<string, string>();
+                return GetString(key);
             }
         }
 
         public void SetLanguage(string languageCode)
         {
+            var code = Normalize(languageCode);
+            if (code == CurrentLanguage) return;
+
+            CurrentLanguage = code;
+            _strings = code == FallbackLanguage ? _fallback : Load(code);
+
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("Item[]"));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CurrentLanguage)));
+            LanguageChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        private static string Normalize(string? code)
+        {
+            foreach (var (known, _) in Languages)
+            {
+                if (string.Equals(known, code, StringComparison.OrdinalIgnoreCase)) return known;
+            }
+            return "uk-UA";
+        }
+
+        private static Dictionary<string, string> Load(string cultureName)
+        {
             try
             {
-                var newCulture = CultureInfo.GetCultureInfo(languageCode);
-                _currentCulture = newCulture;
-                LoadResources();
-                LanguageChanged?.Invoke(this, EventArgs.Empty);
+                var assembly = Assembly.GetExecutingAssembly();
+                var suffix = $".{cultureName.Replace('-', '_')}.strings.json";
+                var altSuffix = $".{cultureName}.strings.json";
+                var resourceName = assembly.GetManifestResourceNames().FirstOrDefault(n =>
+                    n.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) ||
+                    n.EndsWith(altSuffix, StringComparison.OrdinalIgnoreCase));
+
+                if (resourceName != null)
+                {
+                    using var stream = assembly.GetManifestResourceStream(resourceName);
+                    if (stream != null)
+                    {
+                        var parsed = JsonSerializer.Deserialize<Dictionary<string, string>>(stream);
+                        if (parsed != null) return parsed;
+                    }
+                }
+
+                LoggingService.Instance.Warning($"Localization resource not found for '{cultureName}'");
             }
             catch (Exception ex)
             {
-                LoggingService.Instance.Error($"Failed to set language to '{languageCode}'", ex);
+                LoggingService.Instance.Error($"Failed to load localization '{cultureName}'", ex);
             }
-        }
 
-        public string GetString(string key)
-        {
-            try
-            {
-                if (_strings != null && _strings.TryGetValue(key, out var value) && !string.IsNullOrEmpty(value))
-                {
-                    return value;
-                }
-                return key;
-            }
-            catch
-            {
-                return key;
-            }
-        }
-
-        public IEnumerable<CultureInfo> GetAvailableLanguages()
-        {
-            return new List<CultureInfo>
-            {
-                CultureInfo.GetCultureInfo("uk-UA"),
-                CultureInfo.GetCultureInfo("en-US"),
-                CultureInfo.GetCultureInfo("ru-RU")
-            };
+            return new Dictionary<string, string>();
         }
     }
 }

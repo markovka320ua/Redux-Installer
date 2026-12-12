@@ -1,87 +1,135 @@
-using System;
-using System.Threading.Tasks;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Threading;
 using ReduxInstaller.Services;
-using ReduxInstaller.Views;
+using ReduxInstaller.Utilities;
 
-namespace ReduxInstaller;
-
-/// <summary>
-/// Interaction logic for App.xaml
-/// </summary>
-public partial class App : Application
+namespace ReduxInstaller
 {
-    protected override void OnStartup(StartupEventArgs e)
+    public partial class App : Application
     {
-        base.OnStartup(e);
+        /// <summary>Passed to the new process when the app restarts itself (update / "run as administrator").</summary>
+        public const string RestartArgument = "--restarted";
 
-        // Global unhandled exception handlers to prevent crashes and log all errors
-        AppDomain.CurrentDomain.UnhandledException += (s, args) =>
+        private static Mutex? _singleInstance;
+
+        protected override void OnStartup(StartupEventArgs e)
         {
-            var ex = args.ExceptionObject as Exception;
-            LoggingService.Instance.Error("Unhandled AppDomain Exception", ex);
-        };
+            base.OnStartup(e);
 
-        DispatcherUnhandledException += (s, args) =>
-        {
-            LoggingService.Instance.Error("Unhandled Dispatcher Exception", args.Exception);
-            args.Handled = true; // Prevents crash
-        };
-
-        TaskScheduler.UnobservedTaskException += (s, args) =>
-        {
-            LoggingService.Instance.Error("Unobserved Task Exception", args.Exception);
-            args.SetObserved();
-        };
-
-        // Initialize services
-        LoggingService.Instance.Info("Application starting");
-
-        var settingsService = SettingsService.Instance;
-        var savedLanguage = settingsService.GetLanguage();
-        if (!string.IsNullOrEmpty(savedLanguage))
-        {
-            LocalizationService.Instance.SetLanguage(savedLanguage);
-        }
-        
-        // Check if GTA V path is configured
-        if (!settingsService.IsGtaVPathSet())
-        {
-            LoggingService.Instance.Info("GTA V path not configured, showing selection dialog");
-            
-            var mainWindow = new MainWindow();
-            mainWindow.Show();
-
-            // Show GTA V selection dialog after main window loads
-            mainWindow.Loaded += (s, args) =>
+            if (!AcquireSingleInstance(e.Args.Contains(RestartArgument)))
             {
-                var dialog = new GtaVSelectionDialog
-                {
-                    Owner = mainWindow
-                };
+                ActivateRunningInstance();
+                Shutdown();
+                return;
+            }
 
-                if (dialog.ShowDialog() == true && !string.IsNullOrEmpty(dialog.SelectedPath))
-                {
-                    settingsService.SetGtaVPath(dialog.SelectedPath);
-                    LoggingService.Instance.Info($"GTA V path configured: {dialog.SelectedPath}");
-                }
-                else
-                {
-                    LoggingService.Instance.Warning("GTA V path configuration cancelled by user");
-                }
+            DispatcherUnhandledException += OnDispatcherUnhandledException;
+            AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+                LoggingService.Instance.Error("Fatal error", args.ExceptionObject as Exception);
+            TaskScheduler.UnobservedTaskException += (_, args) =>
+            {
+                LoggingService.Instance.Warning("Unobserved task exception", args.Exception);
+                args.SetObserved();
             };
-        }
-        else
-        {
-            LoggingService.Instance.Info("GTA V path already configured");
-            var mainWindow = new MainWindow();
-            mainWindow.Show();
-        }
-    }
 
-    protected override void OnExit(ExitEventArgs e)
-    {
-        LoggingService.Instance.Info("Application shutting down");
-        base.OnExit(e);
+            LoggingService.Instance.Info($"Redux Installer {UpdateService.Instance.GetCurrentVersion()} starting");
+
+            ThemeService.Apply(SettingsService.Instance.GetAccentTheme());
+            UpdateService.Instance.CleanupAfterUpdate();
+            CleanupTemp();
+
+            var window = new MainWindow();
+            MainWindow = window;
+            window.Show();
+        }
+
+        private static bool AcquireSingleInstance(bool isRestart)
+        {
+            try
+            {
+                _singleInstance = new Mutex(false, @"Local\ReduxInstaller.SingleInstance");
+                // After a self-restart the previous process may still be closing: give it a moment.
+                return _singleInstance.WaitOne(isRestart ? TimeSpan.FromSeconds(10) : TimeSpan.Zero);
+            }
+            catch (AbandonedMutexException)
+            {
+                return true; // the previous owner is gone; the mutex is ours
+            }
+            catch (Exception ex)
+            {
+                LoggingService.Instance.Warning("Single-instance check failed", ex);
+                return true;
+            }
+        }
+
+        private static void ActivateRunningInstance()
+        {
+            try
+            {
+                using var current = Process.GetCurrentProcess();
+                foreach (var process in Process.GetProcessesByName(current.ProcessName))
+                {
+                    using (process)
+                    {
+                        if (process.Id == current.Id || process.MainWindowHandle == IntPtr.Zero) continue;
+                        ShowWindow(process.MainWindowHandle, 9 /* SW_RESTORE */);
+                        SetForegroundWindow(process.MainWindowHandle);
+                        return;
+                    }
+                }
+            }
+            catch
+            {
+                // best effort
+            }
+        }
+
+        private static void CleanupTemp()
+        {
+            try
+            {
+                foreach (var file in Directory.EnumerateFiles(AppPaths.Temp, "redux_*.download"))
+                {
+                    try { File.Delete(file); }
+                    catch { /* in use */ }
+                }
+            }
+            catch (Exception ex)
+            {
+                LoggingService.Instance.Debug("Temp cleanup failed", ex);
+            }
+        }
+
+        private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
+        {
+            LoggingService.Instance.Error("Unhandled UI exception", e.Exception);
+            e.Handled = true;
+
+            try
+            {
+                NotificationService.Instance.ShowError(L.T("ErrorUnexpectedTitle"), e.Exception.Message);
+            }
+            catch
+            {
+                // nothing else we can do
+            }
+        }
+
+        protected override void OnExit(ExitEventArgs e)
+        {
+            LoggingService.Instance.Info("Redux Installer closed");
+            try { _singleInstance?.ReleaseMutex(); }
+            catch { /* not owned */ }
+            _singleInstance?.Dispose();
+            base.OnExit(e);
+        }
+
+        [DllImport("user32.dll")]
+        private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
     }
 }

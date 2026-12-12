@@ -1,5 +1,4 @@
-using System;
-using System.IO;
+using System.Globalization;
 using System.Text.Json;
 
 namespace ReduxInstaller.Services
@@ -7,17 +6,22 @@ namespace ReduxInstaller.Services
     public class AppSettings
     {
         public string? GtaVPath { get; set; }
-        public string Language { get; set; } = "uk-UA";
+
+        /// <summary>null = follow the Windows display language on first start.</summary>
+        public string? Language { get; set; }
+
+        public string AccentTheme { get; set; } = "pink";
+        public long SpeedLimitBytesPerSecond { get; set; }
+        public bool MinimizeToTray { get; set; }
+        public bool CheckUpdatesOnStart { get; set; } = true;
     }
 
     public class SettingsService
     {
-        private static SettingsService? _instance;
-        private static readonly object _lock = new object();
         private readonly string _settingsFilePath;
-        private AppSettings _settings;
+        private readonly AppSettings _settings;
 
-        public static SettingsService Instance => _instance ??= new SettingsService();
+        public static SettingsService Instance { get; } = new();
 
         public AppSettings Settings => _settings;
 
@@ -25,35 +29,7 @@ namespace ReduxInstaller.Services
 
         private SettingsService()
         {
-            var appDataPath = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-            var configDirectory = Path.Combine(appDataPath, "ReduxInstaller");
-            
-            try
-            {
-                if (!Directory.Exists(configDirectory))
-                {
-                    Directory.CreateDirectory(configDirectory);
-                }
-            }
-            catch
-            {
-                // Fallback to temp directory if we can't use AppData
-                configDirectory = Path.Combine(Path.GetTempPath(), "ReduxInstaller");
-                try
-                {
-                    if (!Directory.Exists(configDirectory))
-                    {
-                        Directory.CreateDirectory(configDirectory);
-                    }
-                }
-                catch
-                {
-                    // Last resort
-                    configDirectory = Path.GetTempPath();
-                }
-            }
-
-            _settingsFilePath = Path.Combine(configDirectory, "settings.json");
+            _settingsFilePath = AppPaths.SettingsFile;
             _settings = LoadSettings();
         }
 
@@ -67,7 +43,6 @@ namespace ReduxInstaller.Services
                     var settings = JsonSerializer.Deserialize<AppSettings>(json);
                     if (settings != null)
                     {
-                        LoggingService.Instance.Info("Settings loaded successfully");
                         return settings;
                     }
                 }
@@ -77,8 +52,6 @@ namespace ReduxInstaller.Services
                 LoggingService.Instance.Error("Failed to load settings", ex);
             }
 
-            // Return default settings if loading fails
-            LoggingService.Instance.Info("Using default settings");
             return new AppSettings();
         }
 
@@ -88,7 +61,6 @@ namespace ReduxInstaller.Services
             {
                 var json = JsonSerializer.Serialize(_settings, new JsonSerializerOptions { WriteIndented = true });
                 File.WriteAllText(_settingsFilePath, json);
-                LoggingService.Instance.Info("Settings saved successfully");
                 SettingsChanged?.Invoke(this, EventArgs.Empty);
             }
             catch (Exception ex)
@@ -97,10 +69,31 @@ namespace ReduxInstaller.Services
             }
         }
 
+        public string? GetGtaVPath() => _settings.GtaVPath;
+
         public void SetGtaVPath(string? path)
         {
-            _settings.GtaVPath = path;
+            _settings.GtaVPath = string.IsNullOrWhiteSpace(path) ? null : path.TrimEnd('\\', '/');
             SaveSettings();
+        }
+
+        public bool IsGtaVPathSet()
+            => !string.IsNullOrEmpty(_settings.GtaVPath) && Directory.Exists(_settings.GtaVPath);
+
+        public string GetLanguage()
+        {
+            if (!string.IsNullOrWhiteSpace(_settings.Language))
+            {
+                return _settings.Language!;
+            }
+
+            return CultureInfo.CurrentUICulture.TwoLetterISOLanguageName switch
+            {
+                "uk" => "uk-UA",
+                "ru" => "ru-RU",
+                "en" => "en-US",
+                _ => "uk-UA"
+            };
         }
 
         public void SetLanguage(string language)
@@ -109,19 +102,32 @@ namespace ReduxInstaller.Services
             SaveSettings();
         }
 
-        public string? GetGtaVPath()
+        public string GetAccentTheme() => string.IsNullOrWhiteSpace(_settings.AccentTheme) ? "pink" : _settings.AccentTheme;
+
+        public void SetAccentTheme(string themeId)
         {
-            return _settings.GtaVPath;
+            _settings.AccentTheme = themeId;
+            SaveSettings();
         }
 
-        public string GetLanguage()
+        public long GetSpeedLimit() => Math.Max(0, _settings.SpeedLimitBytesPerSecond);
+
+        public void SetSpeedLimit(long bytesPerSecond)
         {
-            return _settings.Language;
+            _settings.SpeedLimitBytesPerSecond = Math.Max(0, bytesPerSecond);
+            SaveSettings();
         }
 
-        public bool IsGtaVPathSet()
+        public bool MinimizeToTray
         {
-            return !string.IsNullOrEmpty(_settings.GtaVPath) && Directory.Exists(_settings.GtaVPath);
+            get => _settings.MinimizeToTray;
+            set { _settings.MinimizeToTray = value; SaveSettings(); }
+        }
+
+        public bool CheckUpdatesOnStart
+        {
+            get => _settings.CheckUpdatesOnStart;
+            set { _settings.CheckUpdatesOnStart = value; SaveSettings(); }
         }
     }
 }

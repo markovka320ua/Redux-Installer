@@ -1,162 +1,147 @@
-using System;
-using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using ReduxInstaller.Services;
+using ReduxInstaller.Utilities;
 
 namespace ReduxInstaller.Views
 {
     public partial class AboutView : UserControl
     {
-        private string? _updateDownloadUrl;
-        private string? _updateAssetName;
+        private const string TelegramUrl = "https://t.me/markovka320";
+
+        private readonly UpdateService _updates = UpdateService.Instance;
+        private UpdateCheckResult? _result;
+        private bool _working;
 
         public AboutView()
         {
             InitializeComponent();
-
-            // Show current version
-            VersionBadge.Text = $"v{UpdateService.Instance.GetCurrentVersion()}";
+            VersionText.Text = "v" + _updates.GetCurrentVersion();
+            _result = _updates.LastResult;
+            Render();
         }
 
-        private void DeveloperButton_Click(object sender, RoutedEventArgs e)
+        private void Render()
         {
-            try
+            UpdateProgress.Visibility = Visibility.Collapsed;
+            ReleaseButton.Visibility = Visibility.Collapsed;
+            UpdateButton.IsEnabled = !_working;
+
+            if (_result == null)
             {
-                Process.Start(new ProcessStartInfo
-                {
-                    FileName = "https://t.me/markovka320",
-                    UseShellExecute = true
-                });
+                SetStatus("IconRefresh", "AccentTextBrush", "AccentSoftBrush", L.T("AboutUpdateIdleTitle"), L.T("AboutUpdateIdleText"));
+                SetUpdateButton("BtnSecondary", "IconRefresh", L.T("AboutUpdateCheck"));
             }
-            catch
+            else if (_result.Failed)
             {
-                // Fallback if opening URL fails
+                SetStatus("IconAlert", "WarningBrush", "WarningSoftBrush", L.T("AboutUpdateFailedTitle"), L.T("AboutUpdateFailedText"));
+                SetUpdateButton("BtnSecondary", "IconRefresh", L.T("AboutUpdateCheck"));
+            }
+            else if (_result.HasUpdate)
+            {
+                SetStatus("IconSparkle", "AccentTextBrush", "AccentSoftBrush",
+                    L.F("AboutUpdateAvailableTitle", _result.LatestVersion),
+                    _result.DownloadUrl != null && _result.AssetSize > 0
+                        ? L.F("AboutUpdateAvailableText", Fmt.Bytes(_result.AssetSize))
+                        : L.T("AboutUpdateManualText"));
+                SetUpdateButton("BtnPrimary", "IconDownload", L.T("AboutUpdateInstall"));
+                ReleaseButton.Visibility = _result.ReleasePageUrl != null ? Visibility.Visible : Visibility.Collapsed;
+            }
+            else
+            {
+                SetStatus("IconCheckCircle", "SuccessBrush", "SuccessSoftBrush", L.T("AboutUpdateLatestTitle"),
+                    L.F("AboutUpdateLatestText", _result.CurrentVersion));
+                SetUpdateButton("BtnSecondary", "IconRefresh", L.T("AboutUpdateCheck"));
             }
         }
 
-        private async void CheckUpdateButton_Click(object sender, RoutedEventArgs e)
+        private void SetStatus(string iconKey, string brushKey, string softKey, string title, string text)
         {
+            UpdateIcon.Data = Ui.Res<Geometry>(iconKey);
+            UpdateIcon.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, brushKey);
+            UpdateTile.SetResourceReference(Border.BackgroundProperty, softKey);
+            UpdateTitle.Text = title;
+            UpdateText.Text = text;
+        }
+
+        private void SetUpdateButton(string styleKey, string iconKey, string text)
+        {
+            UpdateButton.Style = Ui.Res<Style>(styleKey);
+            UpdateButton.Content = text;
+            Ui.SetIcon(UpdateButton, Ui.Res<Geometry>(iconKey));
+        }
+
+        private async void Update_Click(object sender, RoutedEventArgs e)
+        {
+            if (_working) return;
+
+            if (_result is { HasUpdate: true, Failed: false })
+            {
+                await InstallUpdateAsync(_result);
+                return;
+            }
+
+            _working = true;
+            UpdateButton.IsEnabled = false;
+            UpdateTitle.Text = L.T("AboutUpdateChecking");
+            UpdateText.Text = "";
             try
             {
-                CheckUpdateButton.IsEnabled = false;
-                CheckUpdateButtonText.Text = LocalizationService.Instance.GetString("AboutCheckingUpdates");
-                UpdateStatusBorder.Visibility = Visibility.Collapsed;
-                DownloadUpdateButton.Visibility = Visibility.Collapsed;
-
-                var result = await UpdateService.Instance.CheckForUpdatesAsync();
-
-                // Show status
-                UpdateStatusBorder.Visibility = Visibility.Visible;
-
-                if (!string.IsNullOrEmpty(result.ErrorMessage))
-                {
-                    UpdateStatusDot.Fill = (Brush)FindResource("WarningBrush");
-                    UpdateStatusText.Text = result.ErrorMessage;
-                }
-                else if (result.HasUpdate)
-                {
-                    UpdateStatusDot.Fill = (Brush)FindResource("SuccessBrush");
-                    UpdateStatusText.Text = $"{LocalizationService.Instance.GetString("AboutUpdateAvailable")} v{result.LatestVersion}";
-
-                    _updateDownloadUrl = result.DownloadUrl;
-                    _updateAssetName = result.AssetName;
-
-                    // Show download button if we have a direct download link
-                    if (!string.IsNullOrEmpty(_updateDownloadUrl))
-                    {
-                        DownloadUpdateButton.Visibility = Visibility.Visible;
-                    }
-                    else if (!string.IsNullOrEmpty(result.ReleasePageUrl))
-                    {
-                        // Fallback: open release page
-                        _updateDownloadUrl = result.ReleasePageUrl;
-                        _updateAssetName = null;
-                        DownloadUpdateButton.Visibility = Visibility.Visible;
-                    }
-                }
-                else
-                {
-                    UpdateStatusDot.Fill = (Brush)FindResource("SuccessBrush");
-                    UpdateStatusText.Text = $"{LocalizationService.Instance.GetString("AboutUpToDate")} (v{result.CurrentVersion})";
-                }
-            }
-            catch (Exception ex)
-            {
-                LoggingService.Instance.Error("CheckUpdate click failed", ex);
-                UpdateStatusBorder.Visibility = Visibility.Visible;
-                UpdateStatusDot.Fill = (Brush)FindResource("WarningBrush");
-                UpdateStatusText.Text = LocalizationService.Instance.GetString("AboutUpdateError");
+                _result = await _updates.CheckForUpdatesAsync();
             }
             finally
             {
-                CheckUpdateButton.IsEnabled = true;
-                CheckUpdateButtonText.Text = LocalizationService.Instance.GetString("AboutCheckUpdates");
+                _working = false;
+                Render();
             }
         }
 
-        private async void DownloadUpdateButton_Click(object sender, RoutedEventArgs e)
+        private async Task InstallUpdateAsync(UpdateCheckResult update)
         {
-            if (string.IsNullOrEmpty(_updateDownloadUrl))
-                return;
-
-            // If no direct asset URL (only release page), just open browser
-            if (string.IsNullOrEmpty(_updateAssetName))
+            if (InstallCoordinator.Instance.IsBusy)
             {
-                try
-                {
-                    Process.Start(new ProcessStartInfo
-                    {
-                        FileName = _updateDownloadUrl,
-                        UseShellExecute = true
-                    });
-                }
-                catch { }
+                await NotificationService.Instance.AlertAsync(L.T("CloseBusyTitle"), L.T("SettingsAdminBusy"), NotificationType.Warning);
                 return;
             }
 
-            // Direct download update
+            if (update.DownloadUrl == null)
+            {
+                GameFolderActions.OpenUrl(update.ReleasePageUrl ?? UpdateService.RepositoryUrl);
+                return;
+            }
+
+            _working = true;
+            UpdateButton.IsEnabled = false;
+            UpdateProgress.Visibility = Visibility.Visible;
+            UpdateProgress.Value = 0;
+            UpdateTitle.Text = L.F("AboutUpdateDownloading", update.LatestVersion);
+            UpdateText.Text = L.T("AboutUpdateDownloadingText");
+
+            var applied = false;
             try
             {
-                DownloadUpdateButton.IsEnabled = false;
-                CheckUpdateButton.IsEnabled = false;
-                UpdateProgressBorder.Visibility = Visibility.Visible;
-                UpdateProgressBar.Value = 0;
-                UpdateProgressText.Text = "0%";
-
-                UpdateStatusText.Text = LocalizationService.Instance.GetString("AboutDownloadingUpdate");
-
-                var progress = new Progress<double>(percent =>
-                {
-                    UpdateProgressBar.Value = percent;
-                    UpdateProgressText.Text = $"{percent:F0}%";
-                });
-
-                var success = await UpdateService.Instance.DownloadAndApplyUpdateAsync(
-                    _updateDownloadUrl,
-                    _updateAssetName,
-                    progress);
-
-                if (!success)
-                {
-                    UpdateStatusDot.Fill = (Brush)FindResource("WarningBrush");
-                    UpdateStatusText.Text = LocalizationService.Instance.GetString("AboutUpdateError");
-                    UpdateProgressBorder.Visibility = Visibility.Collapsed;
-                    DownloadUpdateButton.IsEnabled = true;
-                    CheckUpdateButton.IsEnabled = true;
-                }
-                // If success, app will shutdown to apply update
+                var progress = new Progress<double>(value => UpdateProgress.Value = value);
+                applied = await _updates.DownloadAndApplyAsync(update, progress);
             }
             catch (Exception ex)
             {
-                LoggingService.Instance.Error("DownloadUpdate click failed", ex);
-                UpdateStatusDot.Fill = (Brush)FindResource("WarningBrush");
-                UpdateStatusText.Text = LocalizationService.Instance.GetString("AboutUpdateError");
-                UpdateProgressBorder.Visibility = Visibility.Collapsed;
-                DownloadUpdateButton.IsEnabled = true;
-                CheckUpdateButton.IsEnabled = true;
+                LoggingService.Instance.Error("Update failed", ex);
             }
+
+            if (applied) return; // the app is restarting
+
+            _working = false;
+            Render();
+            NotificationService.Instance.ShowWarning(L.T("AboutUpdateApplyFailedTitle"), L.T("AboutUpdateApplyFailedText"));
+            GameFolderActions.OpenUrl(update.ReleasePageUrl ?? UpdateService.RepositoryUrl);
         }
+
+        private void Release_Click(object sender, RoutedEventArgs e)
+            => GameFolderActions.OpenUrl(_result?.ReleasePageUrl ?? UpdateService.RepositoryUrl);
+
+        private void Telegram_Click(object sender, RoutedEventArgs e) => GameFolderActions.OpenUrl(TelegramUrl);
+
+        private void GitHub_Click(object sender, RoutedEventArgs e) => GameFolderActions.OpenUrl(UpdateService.RepositoryUrl);
     }
 }

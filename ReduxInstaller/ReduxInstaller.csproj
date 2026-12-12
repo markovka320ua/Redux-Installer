@@ -6,48 +6,51 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
+    <!-- WinForms is only used for the system tray icon -->
+    <UseWindowsForms>true</UseWindowsForms>
     <AssemblyName>ReduxInstaller</AssemblyName>
-    <Version>1.1.0</Version>
+    <RootNamespace>ReduxInstaller</RootNamespace>
+    <Version>4.0.0</Version>
+    <AssemblyVersion>4.0.0.0</AssemblyVersion>
+    <FileVersion>4.0.0.0</FileVersion>
+    <Product>Redux Installer</Product>
+    <Company>markovka320</Company>
+    <Description>Redux Installer for Grand Theft Auto V</Description>
+    <Copyright>markovka320</Copyright>
     <StartupObject>ReduxInstaller.App</StartupObject>
+    <ApplicationIcon>Resources\Icons\app.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <!-- DPI awareness is declared in app.manifest (WPF); the WinForms analyzer hint does not apply -->
+    <NoWarn>$(NoWarn);WFAC010</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.2.2" />
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="8.0.0" />
-    <PackageReference Include="Microsoft.Extensions.Logging" Version="8.0.0" />
-    <PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="8.0.0" />
+    <!-- Keep WPF types unambiguous: WinForms/Drawing are referenced by full name only -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+    <Using Include="System.IO" />
+    <Using Include="System.Net.Http" />
   </ItemGroup>
 
   <ItemGroup>
-    <None Update="Resources\Localization\uk-UA\strings.json">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="Resources\Localization\en-US\strings.json">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="Resources\Localization\ru-RU\strings.json">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="Resources\Styles\App.xaml">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
+    <!-- RAR / 7z support -->
+    <PackageReference Include="SharpCompress" Version="0.50.12" />
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Update="Models\DownloadHistoryItem.cs">
-      <SubType>Code</SubType>
-    </Compile>
+    <EmbeddedResource Include="Resources\Localization\**\strings.json" />
+    <EmbeddedResource Include="..\redux_mods.json" Link="Resources\redux_mods.json" LogicalName="ReduxInstaller.redux_mods.json" />
+    <Resource Include="Resources\Icons\app.ico" />
   </ItemGroup>
 
   <ItemGroup>
-    <Page Update="Views\ManageDownloadsView.xaml">
-      <SubType>Designer</SubType>
-      <Generator>MSBuild:Compile</Generator>
-    </Page>
-    <Compile Update="Views\ManageDownloadsView.xaml.cs">
-      <DependentUpon>ManageDownloadsView.xaml</DependentUpon>
-      <SubType>Code</SubType>
-    </Compile>
+    <!-- Unfinished experiments (direct RPF editing). Not wired into the app: left out of the build. -->
+    <Compile Remove="Services\GraphicsModService.cs" />
+    <Compile Remove="Services\RpfService.cs" />
+    <None Include="Services\GraphicsModService.cs" />
+    <None Include="Services\RpfService.cs" />
   </ItemGroup>
 
 </Project>

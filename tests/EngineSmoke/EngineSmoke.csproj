@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Console smoke test for the installer engine (no UI). Run: dotnet run -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>EngineSmoke</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="SharpCompress" Version="0.50.12" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\..\ReduxInstaller\Services\AppPaths.cs" Link="Engine\AppPaths.cs" />
+    <Compile Include="..\..\ReduxInstaller\Services\LoggingService.cs" Link="Engine\LoggingService.cs" />
+    <Compile Include="..\..\ReduxInstaller\Services\ArchiveFile.cs" Link="Engine\ArchiveFile.cs" />
+    <Compile Include="..\..\ReduxInstaller\Services\ModLayout.cs" Link="Engine\ModLayout.cs" />
+    <Compile Include="..\..\ReduxInstaller\Services\ModInstallService.cs" Link="Engine\ModInstallService.cs" />
+    <Compile Include="..\..\ReduxInstaller\Services\DownloadService.cs" Link="Engine\DownloadService.cs" />
+    <Compile Include="..\..\ReduxInstaller\Services\GtaVService.cs" Link="Engine\GtaVService.cs" />
+    <Compile Include="..\..\ReduxInstaller\Services\FpsOptimizerService.cs" Link="Engine\FpsOptimizerService.cs" />
+    <Compile Include="..\..\ReduxInstaller\Utilities\Fmt.cs" Link="Engine\Fmt.cs" />
+  </ItemGroup>
+</Project>

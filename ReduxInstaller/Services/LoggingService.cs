@@ -1,7 +1,3 @@
-using System;
-using System.IO;
-using System.Threading;
-
 namespace ReduxInstaller.Services
 {
     public enum LogLevel
@@ -14,42 +10,14 @@ namespace ReduxInstaller.Services
 
     public class LoggingService
     {
-        private static LoggingService? _instance;
-        private static readonly object _lock = new object();
+        private static readonly object Sync = new();
         private readonly string _logDirectory;
 
-        public static LoggingService Instance => _instance ??= new LoggingService();
+        public static LoggingService Instance { get; } = new();
 
         private LoggingService()
         {
-            var appDataPath = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-            _logDirectory = Path.Combine(appDataPath, "ReduxInstaller", "Logs");
-            
-            try
-            {
-                if (!Directory.Exists(_logDirectory))
-                {
-                    Directory.CreateDirectory(_logDirectory);
-                }
-            }
-            catch
-            {
-                // If we can't create log directory, we'll log to temp
-                _logDirectory = Path.Combine(Path.GetTempPath(), "ReduxInstaller", "Logs");
-                try
-                {
-                    if (!Directory.Exists(_logDirectory))
-                    {
-                        Directory.CreateDirectory(_logDirectory);
-                    }
-                }
-                catch
-                {
-                    // Last resort - use temp directory directly
-                    _logDirectory = Path.GetTempPath();
-                }
-            }
-
+            _logDirectory = AppPaths.Logs;
             CleanOldLogs();
         }
 
@@ -57,20 +25,11 @@ namespace ReduxInstaller.Services
         {
             try
             {
-                var files = Directory.GetFiles(_logDirectory, "*.log");
-                foreach (var file in files)
+                foreach (var file in Directory.GetFiles(_logDirectory, "*.log"))
                 {
-                    var fileInfo = new FileInfo(file);
-                    if (fileInfo.CreationTime < DateTime.Now.AddDays(-7))
+                    if (File.GetLastWriteTime(file) < DateTime.Now.AddDays(-14))
                     {
-                        try
-                        {
-                            File.Delete(file);
-                        }
-                        catch
-                        {
-                            // Ignore deletion errors
-                        }
+                        try { File.Delete(file); } catch { /* ignore */ }
                     }
                 }
             }
@@ -84,23 +43,18 @@ namespace ReduxInstaller.Services
         {
             try
             {
-                var logFileName = $"ReduxInstaller_{DateTime.Now:yyyyMMdd}.log";
-                var logFilePath = Path.Combine(_logDirectory, logFileName);
+                var logFilePath = Path.Combine(_logDirectory, $"ReduxInstaller_{DateTime.Now:yyyyMMdd}.log");
+                var exceptionText = exception != null ? $"{Environment.NewLine}    {exception}" : "";
+                var entry = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] [{level.ToString().ToUpperInvariant()}] {message}{exceptionText}{Environment.NewLine}";
 
-                var timestamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
-                var levelText = level.ToString().ToUpper();
-                var exceptionText = exception != null ? $"\nException: {exception.Message}\nStackTrace: {exception.StackTrace}" : "";
-
-                var logEntry = $"[{timestamp}] [{levelText}] {message}{exceptionText}{Environment.NewLine}";
-
-                lock (_lock)
+                lock (Sync)
                 {
-                    File.AppendAllText(logFilePath, logEntry);
+                    File.AppendAllText(logFilePath, entry);
                 }
             }
             catch
             {
-                // If logging fails, we don't want to crash the application
+                // Logging must never crash the application
             }
         }
 
@@ -109,16 +63,13 @@ namespace ReduxInstaller.Services
         public void Warning(string message, Exception? exception = null) => Log(LogLevel.Warning, message, exception);
         public void Error(string message, Exception? exception = null) => Log(LogLevel.Error, message, exception);
 
-        public string GetLogDirectory()
-        {
-            return _logDirectory;
-        }
+        public string GetLogDirectory() => _logDirectory;
 
         public void OpenLogDirectory()
         {
             try
             {
-                System.Diagnostics.Process.Start("explorer.exe", _logDirectory);
+                System.Diagnostics.Process.Start("explorer.exe", $"\"{_logDirectory}\"");
             }
             catch (Exception ex)
             {

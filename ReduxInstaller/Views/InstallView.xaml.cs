@@ -1,589 +1,318 @@
-using System;
-using System.Collections.Generic;
-using System.Diagnostics;
-using System.IO;
-using System.Linq;
+using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
-using System.Windows.Threading;
-using ReduxInstaller.Services;
 using ReduxInstaller.Models;
+using ReduxInstaller.Services;
+using ReduxInstaller.Utilities;
 
 namespace ReduxInstaller.Views
 {
     public partial class InstallView : UserControl
     {
-        private readonly DispatcherTimer _speedUpdateTimer;
-        private DownloadTask? _currentDownloadTask;
-        private string? _downloadedFilePath;
-        private bool _isInstalling;
-        private List<ReduxModItem> _allMods = new List<ReduxModItem>();
-        private ReduxModItem? _selectedMod;
+        private readonly InstallCoordinator _coordinator = InstallCoordinator.Instance;
+        private IReadOnlyList<ReduxModItem> _mods = Array.Empty<ReduxModItem>();
+        private ReduxModItem? _detail;
+        private InstallTab _tab;
+        private bool _operationShown;
 
-        public bool IsInstalling => _isInstalling;
-
-        public InstallView()
+        public InstallView(InstallTab tab = InstallTab.Catalog)
         {
             InitializeComponent();
-            _speedUpdateTimer = new DispatcherTimer();
-            _speedUpdateTimer.Interval = TimeSpan.FromSeconds(1);
-            _speedUpdateTimer.Tick += SpeedUpdateTimer_Tick;
+            _tab = tab;
+            CatalogList.Tag = 1;
 
-            Loaded += InstallView_Loaded;
-            Unloaded += InstallView_Unloaded;
-        }
-
-        private async void InstallView_Loaded(object sender, RoutedEventArgs e)
-        {
-            // Subscribe to download manager events
-            var downloadManager = DownloadManagerService.Instance;
-            downloadManager.DownloadTaskUpdated += DownloadManager_DownloadTaskUpdated;
-            downloadManager.DownloadTaskCompleted += DownloadManager_DownloadTaskCompleted;
-            downloadManager.DownloadTaskFailed += DownloadManager_DownloadTaskFailed;
-
-            // Check if there's an active download
-            if (downloadManager.ActiveDownloads.Count > 0)
+            Loaded += async (_, _) =>
             {
-                var activeTask = downloadManager.ActiveDownloads[0];
-                if (activeTask.Status == ActiveDownloadStatus.Downloading || activeTask.Status == ActiveDownloadStatus.Extracting)
+                _coordinator.PropertyChanged += OnCoordinatorChanged;
+                AppState.Instance.Changed += OnStateChanged;
+                SelectTab(_tab);
+                UpdateMode(animate: false);
+                await LoadCatalogAsync(false);
+            };
+            Unloaded += (_, _) =>
+            {
+                _coordinator.PropertyChanged -= OnCoordinatorChanged;
+                AppState.Instance.Changed -= OnStateChanged;
+            };
+            SizeChanged += (_, _) => UpdateColumns();
+            PreviewKeyDown += (_, e) =>
+            {
+                if (e.Key == Key.Escape && DetailLayer.Visibility == Visibility.Visible)
                 {
-                    _currentDownloadTask = activeTask;
-                    _isInstalling = true;
-                    _downloadedFilePath = activeTask.DestinationPath;
-                    ProgressModName.Text = activeTask.FileName;
-                    ProgressCard.Visibility = Visibility.Visible;
-                    InstallButton.IsEnabled = false;
-
-                    // Show download manager button
-                    var mainWindow = Application.Current.MainWindow as MainWindow;
-                    mainWindow?.ShowDownloadManagerButton();
-
-                    UpdateProgressUI(activeTask);
+                    CloseDetails();
+                    e.Handled = true;
                 }
-                else
-                {
-                    ResetUI();
-                }
-            }
-            else
+            };
+        }
+
+        #region Tabs / mode
+
+        public void SelectTab(InstallTab tab)
+        {
+            _tab = tab;
+            var button = tab switch
             {
-                ResetUI();
-            }
+                InstallTab.Link => TabLink,
+                InstallTab.File => TabFile,
+                _ => TabCatalog
+            };
+            if (button.IsChecked != true) button.IsChecked = true;
 
-            // Load catalog of mods from GitHub
-            await LoadCatalogAsync();
-        }
+            CatalogPanel.Visibility = Vis(tab == InstallTab.Catalog);
+            LinkPanel.Visibility = Vis(tab == InstallTab.Link);
+            FilePanel.Visibility = Vis(tab == InstallTab.File);
 
-        private void InstallView_Unloaded(object sender, RoutedEventArgs e)
-        {
-            // Unsubscribe from events when navigating away
-            var downloadManager = DownloadManagerService.Instance;
-            downloadManager.DownloadTaskUpdated -= DownloadManager_DownloadTaskUpdated;
-            downloadManager.DownloadTaskCompleted -= DownloadManager_DownloadTaskCompleted;
-            downloadManager.DownloadTaskFailed -= DownloadManager_DownloadTaskFailed;
-        }
-
-        private async System.Threading.Tasks.Task LoadCatalogAsync()
-        {
-            try
+            FrameworkElement shown = tab switch
             {
-                CatalogLoadingBorder.Visibility = Visibility.Visible;
-                CatalogEmptyBorder.Visibility = Visibility.Collapsed;
+                InstallTab.Link => LinkPanel,
+                InstallTab.File => FilePanel,
+                _ => CatalogPanel
+            };
+            Motion.SlideIn(shown, 8, 220);
 
-                _allMods = await ReduxCatalogService.Instance.GetModsAsync();
+            if (tab == InstallTab.Link) UrlBox.Focus();
+        }
 
-                CatalogLoadingBorder.Visibility = Visibility.Collapsed;
-                ApplyFilter();
-            }
-            catch (Exception ex)
+        private void Tab_Click(object sender, RoutedEventArgs e)
+        {
+            if (ReferenceEquals(sender, TabLink)) SelectTab(InstallTab.Link);
+            else if (ReferenceEquals(sender, TabFile)) SelectTab(InstallTab.File);
+            else SelectTab(InstallTab.Catalog);
+        }
+
+        private void OnCoordinatorChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(InstallCoordinator.Stage)) UpdateMode(animate: true);
+        }
+
+        private void OnStateChanged(object? sender, EventArgs e) => MarkInstalled();
+
+        /// <summary>While something is being installed (or its result is shown) the progress card replaces the tabs.</summary>
+        private void UpdateMode(bool animate)
+        {
+            var show = _coordinator.HasResult || (_coordinator.IsBusy && _coordinator.Stage != OperationStage.Removing);
+            if (show == _operationShown && animate) return;
+            _operationShown = show;
+
+            Operation.Visibility = Vis(show);
+            TabContent.Visibility = Vis(!show);
+            TabsHost.IsEnabled = !show;
+            TabsHost.Opacity = show ? 0.45 : 1;
+
+            if (show)
             {
-                CatalogLoadingBorder.Visibility = Visibility.Collapsed;
-                LoggingService.Instance.Error("Failed to load catalog", ex);
+                CloseDetails();
+                Scroller.ScrollToTop();
+                if (animate) Motion.SlideIn(Operation, 10, 260);
             }
-        }
-
-        private void ApplyFilter()
-        {
-            var query = SearchTextBox.Text?.Trim().ToLowerInvariant() ?? string.Empty;
-            var filtered = string.IsNullOrWhiteSpace(query)
-                ? _allMods
-                : _allMods.Where(m =>
-                    m.Title.ToLowerInvariant().Contains(query) ||
-                    m.ShortDescription.ToLowerInvariant().Contains(query) ||
-                    m.FullDescription.ToLowerInvariant().Contains(query) ||
-                    (m.Badge != null && m.Badge.ToLowerInvariant().Contains(query))).ToList();
-
-            ModsItemsControl.ItemsSource = filtered;
-
-            if (filtered.Count == 0 && _allMods.Count > 0)
+            else if (animate)
             {
-                CatalogEmptyBorder.Visibility = Visibility.Visible;
+                Motion.SlideIn(TabContent, 10, 240);
             }
-            else
-            {
-                CatalogEmptyBorder.Visibility = Visibility.Collapsed;
-            }
-        }
-
-        private void SearchTextBox_TextChanged(object sender, TextChangedEventArgs e)
-        {
-            ApplyFilter();
-        }
-
-        #region Tab Switching (Catalog / Custom URL)
-
-        private void CatalogTabBtn_Click(object sender, RoutedEventArgs e)
-        {
-            SwitchToCatalogTab();
-        }
-
-        private void CustomUrlTabBtn_Click(object sender, RoutedEventArgs e)
-        {
-            SwitchToCustomUrlTab();
-        }
-
-        private void SwitchToCatalogTab()
-        {
-            CatalogTabBtn.Style = (Style)FindResource("ActiveTabPillButton");
-            CustomUrlTabBtn.Style = (Style)FindResource("TabPillButton");
-            CatalogViewContainer.Visibility = Visibility.Visible;
-            CustomUrlViewContainer.Visibility = Visibility.Collapsed;
-            SearchBoxBorder.Visibility = Visibility.Visible;
-        }
-
-        private void SwitchToCustomUrlTab()
-        {
-            CatalogTabBtn.Style = (Style)FindResource("TabPillButton");
-            CustomUrlTabBtn.Style = (Style)FindResource("ActiveTabPillButton");
-            CatalogViewContainer.Visibility = Visibility.Collapsed;
-            CustomUrlViewContainer.Visibility = Visibility.Visible;
-            SearchBoxBorder.Visibility = Visibility.Collapsed;
         }
 
         #endregion
 
-        #region Mod Card Details Modal Dialog
+        #region Catalog
 
-        private void ModCard_Click(object sender, MouseButtonEventArgs e)
+        private async Task LoadCatalogAsync(bool force)
         {
-            if (sender is Border border && border.DataContext is ReduxModItem mod)
-            {
-                OpenModDetailsModal(mod);
-            }
-        }
-
-        private void OpenModDetailsModal(ReduxModItem mod)
-        {
-            _selectedMod = mod;
-
-            // Fill details
-            ModalModTitle.Text = mod.Title;
-            ModalModDescription.Text = string.IsNullOrWhiteSpace(mod.FullDescription) ? mod.ShortDescription : mod.FullDescription;
-            ModalModVersion.Text = $"Версія: {mod.Version}";
-
-            if (mod.HasBadge)
-            {
-                ModalModBadge.Visibility = Visibility.Visible;
-                ModalModBadgeText.Text = mod.Badge;
-            }
-            else
-            {
-                ModalModBadge.Visibility = Visibility.Collapsed;
-            }
-
-            if (mod.HasSize)
-            {
-                ModalModSizeBorder.Visibility = Visibility.Visible;
-                ModalModSize.Text = $"Розмір: {mod.Size}";
-            }
-            else
-            {
-                ModalModSizeBorder.Visibility = Visibility.Collapsed;
-            }
-
-            if (mod.HasAuthor)
-            {
-                ModalModAuthorBorder.Visibility = Visibility.Visible;
-                ModalModAuthor.Text = $"Автор: {mod.Author}";
-            }
-            else
-            {
-                ModalModAuthorBorder.Visibility = Visibility.Collapsed;
-            }
-
-            // Image
-            try
-            {
-                if (!string.IsNullOrWhiteSpace(mod.ImageUrl))
-                {
-                    ModalModImage.Source = new BitmapImage(new Uri(mod.ImageUrl, UriKind.RelativeOrAbsolute));
-                }
-                else
-                {
-                    ModalModImage.Source = null;
-                }
-            }
-            catch
-            {
-                ModalModImage.Source = null;
-            }
-
-            // Video button
-            ModalWatchVideoBtn.Visibility = mod.HasVideo ? Visibility.Visible : Visibility.Collapsed;
-
-            // Show Modal
-            ModDetailsModal.Visibility = Visibility.Visible;
-        }
-
-        private void CloseModal_Click(object sender, RoutedEventArgs e)
-        {
-            ModDetailsModal.Visibility = Visibility.Collapsed;
-            _selectedMod = null;
-        }
-
-        private void WatchVideoBtn_Click(object sender, RoutedEventArgs e)
-        {
-            if (_selectedMod != null && _selectedMod.HasVideo)
-            {
-                try
-                {
-                    Process.Start(new ProcessStartInfo
-                    {
-                        FileName = _selectedMod.VideoUrl,
-                        UseShellExecute = true
-                    });
-                }
-                catch (Exception ex)
-                {
-                    LoggingService.Instance.Error("Failed to open video url", ex);
-                }
-            }
-        }
-
-        private void ModalInstallBtn_Click(object sender, RoutedEventArgs e)
-        {
-            if (_selectedMod == null) return;
-
-            var downloadUrl = _selectedMod.DownloadUrl;
-            var modTitle = _selectedMod.Title;
-
-            ModDetailsModal.Visibility = Visibility.Collapsed;
-
-            if (string.IsNullOrWhiteSpace(downloadUrl))
-            {
-                ShowError("Для цього моду ще не вказано пряме посилання на завантаження.");
-                return;
-            }
-
-            StartDownloadProcess(downloadUrl, modTitle);
-        }
-
-        #endregion
-
-        #region Installation Logic
-
-        private void ResetUI()
-        {
-            ProgressCard.Visibility = Visibility.Collapsed;
-            SuccessCard.Visibility = Visibility.Collapsed;
-            UrlTextBox.Text = string.Empty;
-            _isInstalling = false;
-            _currentDownloadTask = null;
-            _downloadedFilePath = null;
-
-            // Hide download manager button when installation is complete
-            var mainWindow = Application.Current.MainWindow as MainWindow;
-            mainWindow?.HideDownloadManagerButton();
-        }
-
-        private void InstallButton_Click(object sender, RoutedEventArgs e)
-        {
-            var url = UrlTextBox.Text?.Trim() ?? string.Empty;
-
-            // Validate URL
-            if (string.IsNullOrWhiteSpace(url))
-            {
-                ShowError(LocalizationService.Instance.GetString("ErrorUrlEmpty"));
-                return;
-            }
-
-            if (!IsValidUrl(url))
-            {
-                ShowError(LocalizationService.Instance.GetString("ErrorUrlInvalid"));
-                return;
-            }
-
-            StartDownloadProcess(url, "Custom Redux");
-        }
-
-        private async void StartDownloadProcess(string url, string modDisplayName)
-        {
-            // Check GTA V path
-            var settingsService = SettingsService.Instance;
-            if (!settingsService.IsGtaVPathSet())
-            {
-                ShowError(LocalizationService.Instance.GetString("ErrorGtaVNotFound"));
-                return;
-            }
-
-            var gtaVPath = settingsService.GetGtaVPath();
-            var gtaVService = new GtaVService();
-            if (gtaVPath == null || !gtaVService.IsValidGtaVInstallation(gtaVPath))
-            {
-                ShowError(LocalizationService.Instance.GetString("ErrorGtaVNotFound"));
-                return;
-            }
-
-            // Start download
-            _isInstalling = true;
-            ProgressModName.Text = modDisplayName;
-            ProgressCard.Visibility = Visibility.Visible;
-            SuccessCard.Visibility = Visibility.Collapsed;
-            InstallButton.IsEnabled = false;
-
-            // Show download manager button
-            var mainWindow = Application.Current.MainWindow as MainWindow;
-            mainWindow?.ShowDownloadManagerButton();
+            RefreshButton.IsEnabled = false;
+            CatalogEmpty.Visibility = Visibility.Collapsed;
+            if (_mods.Count == 0) CatalogLoading.Visibility = Visibility.Visible;
 
             try
             {
-                var downloadManager = DownloadManagerService.Instance;
-                var tempFilePath = downloadManager.GetTempFilePath();
-                _downloadedFilePath = tempFilePath;
+                var service = ReduxCatalogService.Instance;
+                _mods = await service.GetModsAsync(force);
 
-                // Create download task
-                _currentDownloadTask = downloadManager.CreateDownloadTask(url, tempFilePath);
+                CatalogList.ItemTemplate = (DataTemplate)Resources[_mods.Count == 1 ? "ModFeatured" : "ModCard"];
+                CatalogList.ItemsSource = _mods;
+                UpdateColumns();
+                MarkInstalled();
 
-                // Start download
-                await downloadManager.StartDownloadAsync(_currentDownloadTask);
+                CatalogEmpty.Visibility = Vis(_mods.Count == 0);
+                var (brush, key) = service.Source switch
+                {
+                    CatalogSource.Online => ("SuccessBrush", "CatalogOnline"),
+                    CatalogSource.Cache => ("WarningBrush", "CatalogCached"),
+                    _ => ("WarningBrush", "CatalogBuiltIn")
+                };
+                CatalogDot.Fill = Ui.Res<Brush>(brush);
+                CatalogStatus.Text = L.F(key, _mods.Count);
 
-                // Download completed, start extraction
-                await StartExtraction(_downloadedFilePath, gtaVPath);
-            }
-            catch (OperationCanceledException)
-            {
-                // Download was cancelled
-                ResetUI();
-                ShowMessage(LocalizationService.Instance.GetString("DownloadCancelled"));
+                foreach (var mod in _mods) _ = service.LoadThumbnailAsync(mod);
             }
             catch (Exception ex)
             {
-                LoggingService.Instance.Error("Installation failed", ex);
-                ResetUI();
-                ShowError(LocalizationService.Instance.GetString("ErrorDownloadFailed"));
+                LoggingService.Instance.Error("Failed to load the catalog", ex);
+                CatalogEmpty.Visibility = Visibility.Visible;
             }
             finally
             {
-                InstallButton.IsEnabled = true;
+                CatalogLoading.Visibility = Visibility.Collapsed;
+                RefreshButton.IsEnabled = true;
             }
         }
 
-        private bool IsValidUrl(string url)
+        private void UpdateColumns()
         {
-            return Uri.TryCreate(url, UriKind.Absolute, out var uriResult)
-                   && (uriResult.Scheme == Uri.UriSchemeHttp || uriResult.Scheme == Uri.UriSchemeHttps);
+            if (_mods.Count <= 1)
+            {
+                CatalogList.Tag = 1;
+                return;
+            }
+
+            var width = Math.Max(0, ActualWidth - 72);
+            CatalogList.Tag = Math.Clamp((int)(width / 310), 1, 3);
         }
 
-        private void DownloadManager_DownloadTaskUpdated(object? sender, DownloadTask task)
+        private void MarkInstalled()
         {
-            if (_currentDownloadTask != null && task.Id == _currentDownloadTask.Id)
+            var installed = AppState.Instance.Manifest?.LatestPackage?.Name;
+            foreach (var mod in _mods)
             {
-                Dispatcher.Invoke(() => UpdateProgressUI(task));
+                mod.IsInstalled = installed != null && string.Equals(installed, mod.Title, StringComparison.OrdinalIgnoreCase);
             }
         }
 
-        private void DownloadManager_DownloadTaskCompleted(object? sender, DownloadTask task)
+        private async void Refresh_Click(object sender, RoutedEventArgs e) => await LoadCatalogAsync(true);
+
+        private async void InstallMod_Click(object sender, RoutedEventArgs e)
         {
-            if (_currentDownloadTask != null && task.Id == _currentDownloadTask.Id)
-            {
-                Dispatcher.Invoke(() =>
-                {
-                    ProgressTitle.Text = LocalizationService.Instance.GetString("DownloadComplete");
-                });
-            }
+            if ((sender as FrameworkElement)?.Tag is ReduxModItem mod) await _coordinator.InstallFromCatalogAsync(mod);
         }
 
-        private void DownloadManager_DownloadTaskFailed(object? sender, DownloadTask task)
+        private void Details_Click(object sender, RoutedEventArgs e)
         {
-            if (_currentDownloadTask != null && task.Id == _currentDownloadTask.Id)
-            {
-                Dispatcher.Invoke(() =>
-                {
-                    ResetUI();
-                    ShowError(LocalizationService.Instance.GetString("ErrorDownloadFailed"));
-                });
-            }
+            if ((sender as FrameworkElement)?.Tag is ReduxModItem mod) OpenDetails(mod);
         }
 
-        private void UpdateProgressUI(DownloadTask task)
+        private void Card_Click(object sender, MouseButtonEventArgs e)
         {
-            ProgressBar.Value = task.ProgressPercentage;
-            ProgressText.Text = $"{task.DownloadedSize} / {task.TotalSize}";
-
-            if (task.DownloadSpeed > 0)
-            {
-                SpeedText.Text = $"{LocalizationService.Instance.GetString("DownloadSpeed")}: {task.SpeedText}";
-            }
-
-            if (task.TimeRemaining.HasValue)
-            {
-                TimeText.Text = $"{LocalizationService.Instance.GetString("DownloadTimeRemaining")}: {task.TimeRemainingText}";
-            }
-        }
-
-        private async System.Threading.Tasks.Task StartExtraction(string zipPath, string destinationPath)
-        {
-            try
-            {
-                ProgressTitle.Text = LocalizationService.Instance.GetString("InstallPreparing");
-
-                var zipService = ZipService.Instance;
-
-                // Validate ZIP
-                if (!zipService.IsValidZipFile(zipPath))
-                {
-                    throw new InvalidOperationException(LocalizationService.Instance.GetString("ErrorZipCorrupted"));
-                }
-
-                // Check disk space
-                var zipSize = zipService.GetZipSize(zipPath);
-                var estimatedSize = zipService.GetEstimatedExtractedSize(zipPath);
-                var diskSpaceService = DiskSpaceService.Instance;
-
-                if (!diskSpaceService.HasEnoughSpaceForDownloadAndExtraction(destinationPath, zipSize, estimatedSize))
-                {
-                    throw new InvalidOperationException(LocalizationService.Instance.GetString("ErrorDiskSpace"));
-                }
-
-                // Check for existing files
-                var hasConflicts = zipService.CheckForExistingFiles(zipPath, destinationPath, out var conflictingFiles);
-                if (hasConflicts)
-                {
-                    NotificationService.Instance.ShowConfirm(
-                        LocalizationService.Instance.GetString("ErrorFilesExist"),
-                        LocalizationService.Instance.GetString("ErrorFilesExistDescription"),
-                        onConfirm: () => { },
-                        onCancel: () => { ResetUI(); }
-                    );
-                    return;
-                }
-
-                // Start extraction
-                ProgressTitle.Text = LocalizationService.Instance.GetString("InstallProgress");
-                zipService.ExtractionProgressChanged += ZipService_ExtractionProgressChanged;
-                zipService.ExtractionCompleted += ZipService_ExtractionCompleted;
-                zipService.ExtractionFailed += ZipService_ExtractionFailed;
-
-                await zipService.ExtractZipAsync(zipPath, destinationPath);
-            }
-            catch (Exception ex)
-            {
-                LoggingService.Instance.Error("Extraction failed", ex);
-                ResetUI();
-                ShowError(ex.Message);
-            }
-        }
-
-        private void ZipService_ExtractionProgressChanged(object? sender, ExtractionProgressEventArgs e)
-        {
-            Dispatcher.Invoke(() =>
-            {
-                ProgressBar.Value = e.ProgressPercentage;
-                ProgressText.Text = $"{e.FilesExtracted} / {e.TotalFiles} {LocalizationService.Instance.GetString("Downloaded")}";
-            });
-        }
-
-        private void ZipService_ExtractionCompleted(object? sender, EventArgs e)
-        {
-            Dispatcher.Invoke(() =>
-            {
-                // Clean up downloaded file
-                if (!string.IsNullOrEmpty(_downloadedFilePath) && File.Exists(_downloadedFilePath))
-                {
-                    try
-                    {
-                        File.Delete(_downloadedFilePath);
-                    }
-                    catch (Exception ex)
-                    {
-                        LoggingService.Instance.Warning("Failed to delete downloaded file", ex);
-                    }
-                }
-
-                // Remove download task from active downloads
-                if (_currentDownloadTask != null)
-                {
-                    DownloadManagerService.Instance.RemoveDownload(_currentDownloadTask);
-                }
-
-                // Show success
-                ProgressCard.Visibility = Visibility.Collapsed;
-                SuccessCard.Visibility = Visibility.Visible;
-                _isInstalling = false;
-            });
-        }
-
-        private void ZipService_ExtractionFailed(object? sender, Exception e)
-        {
-            Dispatcher.Invoke(() =>
-            {
-                ResetUI();
-                ShowError(LocalizationService.Instance.GetString("ErrorExtractionFailed"));
-            });
-        }
-
-        private void CancelButton_Click(object sender, RoutedEventArgs e)
-        {
-            if (_isInstalling && _currentDownloadTask != null)
-            {
-                DownloadManagerService.Instance.CancelDownload(_currentDownloadTask);
-                ZipService.Instance.CancelExtraction();
-            }
-        }
-
-        private void DoneButton_Click(object sender, RoutedEventArgs e)
-        {
-            ResetUI();
-            var mainWindow = Application.Current.MainWindow as MainWindow;
-            mainWindow?.NavigateToHome();
-        }
-
-        private void OpenFolderButton_Click(object sender, RoutedEventArgs e)
-        {
-            var settingsService = SettingsService.Instance;
-            var gtaVPath = settingsService.GetGtaVPath();
-
-            if (!string.IsNullOrEmpty(gtaVPath) && Directory.Exists(gtaVPath))
-            {
-                try
-                {
-                    Process.Start("explorer.exe", gtaVPath);
-                }
-                catch (Exception ex)
-                {
-                    LoggingService.Instance.Error("Failed to open GTA V folder", ex);
-                }
-            }
-        }
-
-        private void SpeedUpdateTimer_Tick(object? sender, EventArgs e)
-        {
-            // Timer for updating speed display
-        }
-
-        private void ShowError(string message)
-        {
-            NotificationService.Instance.ShowError(LocalizationService.Instance.GetString("InstallTitle"), message);
-        }
-
-        private void ShowMessage(string message)
-        {
-            NotificationService.Instance.ShowInfo(LocalizationService.Instance.GetString("InstallTitle"), message);
+            if ((sender as FrameworkElement)?.Tag is ReduxModItem mod) OpenDetails(mod);
         }
 
         #endregion
+
+        #region Details overlay
+
+        /// <summary>Opens the details of the first catalog entry (used by the debug screenshot script).</summary>
+        internal void OpenFirstDetails()
+        {
+            if (_mods.Count > 0) OpenDetails(_mods[0]);
+        }
+
+        private void OpenDetails(ReduxModItem mod)
+        {
+            _detail = mod;
+            DetailTitle.Text = mod.Title;
+            DetailDescription.Text = string.IsNullOrWhiteSpace(mod.FullDescription) ? mod.ShortDescription : mod.FullDescription;
+            DetailImage.Source = mod.Thumbnail;
+            DetailVideoButton.Visibility = Vis(mod.HasVideo);
+
+            DetailChips.Children.Clear();
+            AddChip("IconInfo", mod.Version);
+            AddChip("IconHeart", mod.Author);
+            AddChip("IconDisk", mod.Size);
+            AddChip("IconHistory", mod.Date);
+
+            DetailLayer.Visibility = Visibility.Visible;
+            Motion.FadeIn(DetailLayer, 160);
+            Motion.PopIn(DetailCard, 0.96, 260);
+        }
+
+        private void AddChip(string iconKey, string? text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return;
+
+            var content = new StackPanel { Orientation = Orientation.Horizontal };
+            content.Children.Add(new System.Windows.Shapes.Path
+            {
+                Data = Ui.Res<Geometry>(iconKey),
+                Style = Ui.Res<Style>("IconPath"),
+                Width = 12,
+                Height = 12
+            });
+            content.Children.Add(new TextBlock { Text = text, FontSize = 12, FontWeight = FontWeights.SemiBold, Margin = new Thickness(7, 0, 0, 0) });
+
+            DetailChips.Children.Add(new Border
+            {
+                Style = Ui.Res<Style>("Chip"),
+                Margin = new Thickness(0, 0, 8, 6),
+                Child = content
+            });
+        }
+
+        private void CloseDetails()
+        {
+            if (DetailLayer.Visibility != Visibility.Visible) return;
+            _detail = null;
+            Motion.FadeOut(DetailLayer, 140, () =>
+            {
+                if (_detail == null) DetailLayer.Visibility = Visibility.Collapsed;
+            });
+        }
+
+        private void DetailScrim_Click(object sender, MouseButtonEventArgs e) => CloseDetails();
+
+        private void DetailClose_Click(object sender, RoutedEventArgs e) => CloseDetails();
+
+        private void DetailVideo_Click(object sender, RoutedEventArgs e) => GameFolderActions.OpenUrl(_detail?.VideoUrl);
+
+        private async void DetailInstall_Click(object sender, RoutedEventArgs e)
+        {
+            var mod = _detail;
+            if (mod == null) return;
+            CloseDetails();
+            await _coordinator.InstallFromCatalogAsync(mod);
+        }
+
+        #endregion
+
+        #region Link / file
+
+        private void Paste_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                if (Clipboard.ContainsText()) UrlBox.Text = Clipboard.GetText().Trim();
+            }
+            catch
+            {
+                // The clipboard is locked by another app.
+            }
+
+            UrlBox.Focus();
+            UrlBox.CaretIndex = UrlBox.Text.Length;
+        }
+
+        private async void InstallUrl_Click(object sender, RoutedEventArgs e) => await StartUrlInstallAsync();
+
+        private async void UrlBox_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Enter) return;
+            e.Handled = true;
+            await StartUrlInstallAsync();
+        }
+
+        private async Task StartUrlInstallAsync()
+        {
+            var url = UrlBox.Text;
+            await _coordinator.InstallFromUrlAsync(url);
+            if (_coordinator.IsBusy || _coordinator.HasResult) UrlBox.Clear();
+        }
+
+        private async void PickFile_Click(object sender, RoutedEventArgs e)
+        {
+            var file = GameFolderActions.PickArchive();
+            if (file != null) await _coordinator.InstallFromFileAsync(file);
+        }
+
+        #endregion
+
+        private static Visibility Vis(bool visible) => visible ? Visibility.Visible : Visibility.Collapsed;
     }
-}
+}

@@ -1,175 +1,185 @@
-using System;
-using System.Diagnostics;
-using System.IO;
+using System.Security.Principal;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using Microsoft.Win32;
 using ReduxInstaller.Services;
+using ReduxInstaller.Utilities;
 
 namespace ReduxInstaller.Views
 {
     public partial class SettingsView : UserControl
     {
-        private bool _isInitializing = true;
+        private static readonly long[] SpeedOptionsMb = { 0, 1, 2, 5, 10 };
+
+        private readonly SettingsService _settings = SettingsService.Instance;
 
         public SettingsView()
         {
             InitializeComponent();
-            Loaded += SettingsView_Loaded;
+            BuildSwatches();
+            BuildLanguages();
+            BuildSpeeds();
+
+            UpdatesToggle.IsChecked = _settings.CheckUpdatesOnStart;
+            TrayToggle.IsChecked = _settings.MinimizeToTray;
+
+            var elevated = IsElevated();
+            AdminText.Text = L.T(elevated ? "SettingsAdminOn" : "SettingsAdminText");
+            AdminButton.IsEnabled = !elevated;
+
+            Loaded += (_, _) =>
+            {
+                AppState.Instance.Changed += OnStateChanged;
+                RenderGame();
+            };
+            Unloaded += (_, _) => AppState.Instance.Changed -= OnStateChanged;
         }
 
-        private void SettingsView_Loaded(object sender, RoutedEventArgs e)
+        private void OnStateChanged(object? sender, EventArgs e) => RenderGame();
+
+        private void RenderGame()
         {
-            _isInitializing = true;
-            LoadSettings();
-            _isInitializing = false;
+            var state = AppState.Instance;
+            var path = _settings.GetGtaVPath();
+
+            PathText.Text = string.IsNullOrWhiteSpace(path) ? L.T("SettingsGamePathNone") : path;
+            PathText.ToolTip = path;
+            PathDot.Fill = Ui.Res<Brush>(state.IsGameFound ? "SuccessBrush" : "WarningBrush");
+            PathChipText.Text = state.IsGameFound ? state.PlatformName : L.T("TileGameMissing");
+            OpenGameButton.Visibility = state.IsGameFound ? Visibility.Visible : Visibility.Collapsed;
         }
 
-        private void LoadSettings()
-        {
-            var settingsService = SettingsService.Instance;
-            
-            // Load GTA V path
-            var gtaVPath = settingsService.GetGtaVPath();
-            if (!string.IsNullOrEmpty(gtaVPath))
-            {
-                GtaVPathText.Text = gtaVPath;
-                GtaVPathText.Foreground = (Brush)FindResource("PrimaryTextBrush");
-            }
-            else
-            {
-                GtaVPathText.Text = LocalizationService.Instance.GetString("SettingsNotConfigured");
-                GtaVPathText.Foreground = (Brush)FindResource("SecondaryTextBrush");
-            }
+        #region Appearance
 
-            // Load language
-            var currentLanguage = settingsService.GetLanguage();
-            foreach (ComboBoxItem item in LanguageComboBox.Items)
+        private void BuildSwatches()
+        {
+            var current = _settings.GetAccentTheme();
+            foreach (var theme in ThemeService.Themes)
             {
-                if (item.Tag?.ToString() == currentLanguage)
+                var swatch = new RadioButton
                 {
-                    LanguageComboBox.SelectedItem = item;
-                    break;
-                }
+                    Style = Ui.Res<Style>("Swatch"),
+                    Background = theme.Preview,
+                    Tag = theme.Id,
+                    IsChecked = string.Equals(theme.Id, current, StringComparison.OrdinalIgnoreCase),
+                    ToolTip = L.T("Theme_" + theme.Id)
+                };
+                swatch.Click += (_, _) =>
+                {
+                    ThemeService.Apply(theme.Id);
+                    _settings.SetAccentTheme(theme.Id);
+                };
+                Swatches.Children.Add(swatch);
             }
         }
 
-        private void ChangeGtaVPath_Click(object sender, RoutedEventArgs e)
+        private void BuildLanguages()
+        {
+            var current = LocalizationService.Instance.CurrentLanguage;
+            foreach (var (code, name) in LocalizationService.Languages)
+            {
+                var item = new RadioButton
+                {
+                    Style = Ui.Res<Style>("SegmentItem"),
+                    GroupName = "Language",
+                    Content = name,
+                    IsChecked = code == current
+                };
+                item.Click += (_, _) =>
+                {
+                    if (LocalizationService.Instance.CurrentLanguage == code) return;
+                    _settings.SetLanguage(code);
+                    LocalizationService.Instance.SetLanguage(code); // the shell re-creates this page
+                };
+                Languages.Children.Add(item);
+            }
+        }
+
+        #endregion
+
+        #region Behavior
+
+        private void BuildSpeeds()
+        {
+            var currentMb = _settings.GetSpeedLimit() / (1024 * 1024);
+            var selected = SpeedOptionsMb.Contains(currentMb) ? currentMb : 0;
+
+            foreach (var mb in SpeedOptionsMb)
+            {
+                var item = new RadioButton
+                {
+                    Style = Ui.Res<Style>("SegmentItem"),
+                    GroupName = "Speed",
+                    Padding = new Thickness(13, 0, 13, 0),
+                    Content = mb == 0 ? L.T("SpeedUnlimited") : L.F("SpeedMb", mb),
+                    IsChecked = mb == selected
+                };
+                item.Click += (_, _) => _settings.SetSpeedLimit(mb * 1024 * 1024);
+                Speeds.Children.Add(item);
+            }
+        }
+
+        private void UpdatesToggle_Click(object sender, RoutedEventArgs e) => _settings.CheckUpdatesOnStart = UpdatesToggle.IsChecked == true;
+
+        private void TrayToggle_Click(object sender, RoutedEventArgs e) => _settings.MinimizeToTray = TrayToggle.IsChecked == true;
+
+        #endregion
+
+        #region Game folder
+
+        private async void Browse_Click(object sender, RoutedEventArgs e) => await GameFolderActions.BrowseAsync();
+
+        private async void Detect_Click(object sender, RoutedEventArgs e)
+        {
+            DetectButton.IsEnabled = false;
+            try
+            {
+                await GameFolderActions.AutoDetectAsync();
+            }
+            finally
+            {
+                DetectButton.IsEnabled = true;
+            }
+        }
+
+        private void OpenGame_Click(object sender, RoutedEventArgs e) => GameFolderActions.OpenFolder(_settings.GetGtaVPath());
+
+        #endregion
+
+        #region Maintenance
+
+        private void Logs_Click(object sender, RoutedEventArgs e) => LoggingService.Instance.OpenLogDirectory();
+
+        private async void ClearCache_Click(object sender, RoutedEventArgs e)
+        {
+            var freed = await Task.Run(() => ReduxCatalogService.Instance.ClearCache());
+            NotificationService.Instance.ShowSuccess(L.T("SettingsCacheDone"), L.F("SettingsCacheFreed", Fmt.Bytes(freed)));
+        }
+
+        private async void Admin_Click(object sender, RoutedEventArgs e)
+        {
+            if (InstallCoordinator.Instance.IsBusy)
+            {
+                await NotificationService.Instance.AlertAsync(L.T("CloseBusyTitle"), L.T("SettingsAdminBusy"), NotificationType.Warning);
+                return;
+            }
+
+            InstallCoordinator.RestartElevated();
+        }
+
+        private static bool IsElevated()
         {
             try
             {
-                var dialog = new OpenFolderDialog
-                {
-                    Title = LocalizationService.Instance.GetString("GtaVSelectionTitle")
-                };
-
-                if (dialog.ShowDialog() == true)
-                {
-                    var selectedPath = dialog.FolderName;
-                    var gtaVService = new GtaVService();
-
-                    if (gtaVService.IsValidGtaVInstallation(selectedPath))
-                    {
-                        var settingsService = SettingsService.Instance;
-                        settingsService.SetGtaVPath(selectedPath);
-                        LoadSettings();
-                        LoggingService.Instance.Info($"GTA V path updated to: {selectedPath}");
-                    }
-                    else
-                    {
-                        NotificationService.Instance.ShowWarning(
-                            LocalizationService.Instance.GetString("SettingsTitle"),
-                            LocalizationService.Instance.GetString("ErrorGtaVNotFound"));
-                    }
-                }
+                using var identity = WindowsIdentity.GetCurrent();
+                return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
             }
-            catch (Exception ex)
+            catch
             {
-                LoggingService.Instance.Error("Failed to change GTA V path", ex);
-                NotificationService.Instance.ShowError(
-                    LocalizationService.Instance.GetString("SettingsTitle"),
-                    LocalizationService.Instance.GetString("ErrorGtaVNotFound"));
+                return false;
             }
         }
 
-        private void LanguageComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-        {
-            if (_isInitializing) return;
-
-            if (LanguageComboBox.SelectedItem is ComboBoxItem selectedItem && e.AddedItems != null && e.AddedItems.Count > 0)
-            {
-                var languageCode = selectedItem.Tag?.ToString();
-                if (!string.IsNullOrEmpty(languageCode))
-                {
-                    var settingsService = SettingsService.Instance;
-                    var currentLanguage = settingsService.GetLanguage();
-                    
-                    if (currentLanguage != languageCode)
-                    {
-                        settingsService.SetLanguage(languageCode);
-                        LoggingService.Instance.Info($"Language changed to: {languageCode}");
-                        
-                        NotificationService.Instance.ShowConfirm(
-                            LocalizationService.Instance.GetString("settings_restart_required"),
-                            LocalizationService.Instance.GetString("settings_restart_now") + "?",
-                            onConfirm: () =>
-                            {
-                                var processPath = Environment.ProcessPath;
-                                if (string.IsNullOrEmpty(processPath))
-                                {
-                                    processPath = Process.GetCurrentProcess().MainModule?.FileName;
-                                }
-                                if (!string.IsNullOrEmpty(processPath) && File.Exists(processPath))
-                                {
-                                    Process.Start(new ProcessStartInfo
-                                    {
-                                        FileName = processPath,
-                                        UseShellExecute = true
-                                    });
-                                }
-                                Application.Current.Shutdown();
-                            },
-                            onCancel: () =>
-                            {
-                                _isInitializing = true;
-                                LoadSettings();
-                                _isInitializing = false;
-                            }
-                        );
-                    }
-                }
-            }
-        }
-
-        private void OpenLogs_Click(object sender, RoutedEventArgs e)
-        {
-            LoggingService.Instance.OpenLogDirectory();
-        }
-
-        private void CleanTemp_Click(object sender, RoutedEventArgs e)
-        {
-            NotificationService.Instance.ShowConfirm(
-                LocalizationService.Instance.GetString("SettingsCleanTemp"),
-                LocalizationService.Instance.GetString("SettingsCleanTemp") + "?",
-                onConfirm: () =>
-                {
-                    try
-                    {
-                        DownloadService.Instance.CleanTempFiles();
-                        NotificationService.Instance.ShowSuccess(
-                            LocalizationService.Instance.GetString("SettingsTitle"),
-                            LocalizationService.Instance.GetString("notification_success_title"));
-                    }
-                    catch (Exception ex)
-                    {
-                        LoggingService.Instance.Error("Failed to clean temp files", ex);
-                        NotificationService.Instance.ShowError(
-                            LocalizationService.Instance.GetString("SettingsTitle"),
-                            LocalizationService.Instance.GetString("notification_error_title"));
-                    }
-                }
-            );
-        }
+        #endregion
     }
 }
