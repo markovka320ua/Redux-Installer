@@ -379,6 +379,30 @@ namespace ReduxInstaller.Services
                     if (!proceed) throw new OperationCanceledException();
                 }
 
+                // Several kinds of content (sounds, ReShade, scripts…): let the user leave some of it out.
+                List<string>? keptParts = null;
+                var parts = repair ? new List<ModPart>() : ModParts.Describe(plan);
+                if (parts.Count > 1)
+                {
+                    var checks = parts.Select(p => new DialogCheck
+                    {
+                        Title = L.T(p.TitleKey),
+                        Detail = L.T(p.TextKey),
+                        Note = $"{L.F("PartsFiles", p.FileCount)} · {Fmt.Bytes(p.Bytes)}"
+                    }).ToList();
+
+                    var confirmed = await NotificationService.Instance.ChooseManyAsync(
+                        L.T("PartsTitle"), L.T("PartsMessage"), checks, L.T("ActionInstall"));
+                    if (!confirmed) throw new OperationCanceledException();
+
+                    if (checks.Any(c => !c.IsChecked))
+                    {
+                        keptParts = parts.Where((_, i) => checks[i].IsChecked).Select(p => p.Id).ToList();
+                        plan = ModParts.Filter(plan, keptParts);
+                        LoggingService.Instance.Info($"Parts chosen by the user: {string.Join(", ", keptParts)}");
+                    }
+                }
+
                 var free = _gta.GetAvailableDiskSpace(gtaPath!);
                 if (free > 0 && free < plan.TotalBytes + DiskSpaceMargin)
                 {
@@ -405,6 +429,7 @@ namespace ReduxInstaller.Services
                     var rootPrefix = plan.RootPrefix;
                     await Task.Run(() => ModInstallService.Instance.Uninstall(gtaPath!, false, null), CancellationToken.None);
                     plan = await Task.Run(() => ModInstallService.Instance.Analyze(archivePath, gtaPath!, rootPrefix), CancellationToken.None);
+                    if (keptParts != null) plan = ModParts.Filter(plan, keptParts);
                 }
 
                 // ---- install

@@ -467,5 +467,19 @@
   "OnboardSkip": "Skip",
   "OnboardNext": "Next",
   "OnboardFinish": "Open the catalog",
-  "LibraryOpenFolder": "Open folder"
+  "LibraryOpenFolder": "Open folder",
+
+  "PartsTitle": "What to install?",
+  "PartsMessage": "The archive has several parts. Turn off what you do not need.",
+  "PartsFiles": "files: {0}",
+  "Part_Core": "Graphics and game files",
+  "Part_Core_Text": "The core of the Redux: textures, weather, effects",
+  "Part_Sounds": "Sounds",
+  "Part_Sounds_Text": "Weapons, vehicles, ambience",
+  "Part_PostFx": "ReShade / ENB",
+  "Part_PostFx_Text": "Post-processing; has the biggest impact on FPS",
+  "Part_Scripts": "Scripts and plugins",
+  "Part_Scripts_Text": "ASI plugins and the scripts folder",
+  "Part_Launch": "Launch options",
+  "Part_Launch_Text": "The commandline.txt file"
 }

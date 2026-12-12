@@ -467,5 +467,19 @@
   "OnboardSkip": "Пропустити",
   "OnboardNext": "Далі",
   "OnboardFinish": "До каталогу",
-  "LibraryOpenFolder": "Відкрити папку"
+  "LibraryOpenFolder": "Відкрити папку",
+
+  "PartsTitle": "Що встановити?",
+  "PartsMessage": "В архіві кілька частин. Вимкни те, що тобі не потрібно.",
+  "PartsFiles": "файлів: {0}",
+  "Part_Core": "Графіка та файли гри",
+  "Part_Core_Text": "Основа Redux: текстури, погода, ефекти",
+  "Part_Sounds": "Звуки",
+  "Part_Sounds_Text": "Зброя, машини, оточення",
+  "Part_PostFx": "ReShade / ENB",
+  "Part_PostFx_Text": "Постобробка картинки; найбільше впливає на FPS",
+  "Part_Scripts": "Скрипти та плагіни",
+  "Part_Scripts_Text": "ASI-плагіни та папка scripts",
+  "Part_Launch": "Параметри запуску",
+  "Part_Launch_Text": "Файл commandline.txt"
 }

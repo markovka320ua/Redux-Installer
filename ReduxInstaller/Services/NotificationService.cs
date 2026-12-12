@@ -25,6 +25,17 @@ namespace ReduxInstaller.Services
         public bool HasMessage => !string.IsNullOrWhiteSpace(Message);
     }
 
+    /// <summary>A switch in a dialog with a list of things to include.</summary>
+    public sealed class DialogCheck
+    {
+        public string Title { get; init; } = "";
+        public string Detail { get; init; } = "";
+
+        /// <summary>Short muted text next to the title (e.g. a size).</summary>
+        public string Note { get; init; } = "";
+        public bool IsChecked { get; set; } = true;
+    }
+
     public sealed class DialogRequest
     {
         public NotificationType Type { get; init; } = NotificationType.Info;
@@ -36,6 +47,9 @@ namespace ReduxInstaller.Services
 
         /// <summary>When set, the dialog shows a list of choices instead of the buttons.</summary>
         public IReadOnlyList<string>? Options { get; init; }
+
+        /// <summary>When set, the dialog shows switches; the primary button needs at least one of them on.</summary>
+        public IReadOnlyList<DialogCheck>? Checks { get; init; }
 
         internal TaskCompletionSource<(DialogChoice Choice, int OptionIndex)> Completion { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -114,6 +128,25 @@ namespace ReduxInstaller.Services
                 Message = message,
                 PrimaryText = LocalizationService.Instance.GetString("CommonOK")
             });
+        }
+
+        /// <summary>Shows switches. Returns false when the dialog was dismissed; the choice is left in <paramref name="checks"/>.</summary>
+        public async Task<bool> ChooseManyAsync(string title, string message, IReadOnlyList<DialogCheck> checks, string confirmText)
+        {
+            if (DialogRequested == null) return true; // no window: keep everything
+
+            var request = new DialogRequest
+            {
+                Type = NotificationType.Info,
+                Title = title,
+                Message = message,
+                Checks = checks,
+                PrimaryText = confirmText,
+                SecondaryText = LocalizationService.Instance.GetString("CommonCancel")
+            };
+
+            RunOnUi(() => DialogRequested?.Invoke(request));
+            return (await request.Completion.Task).Choice == DialogChoice.Primary;
         }
 
         /// <summary>Returns the index of the chosen option, or -1 when the dialog was dismissed.</summary>

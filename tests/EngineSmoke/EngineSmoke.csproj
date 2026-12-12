@@ -15,6 +15,7 @@
     <Compile Include="..\..\ReduxInstaller\Services\LoggingService.cs" Link="Engine\LoggingService.cs" />
     <Compile Include="..\..\ReduxInstaller\Services\ArchiveFile.cs" Link="Engine\ArchiveFile.cs" />
     <Compile Include="..\..\ReduxInstaller\Services\ModLayout.cs" Link="Engine\ModLayout.cs" />
+    <Compile Include="..\..\ReduxInstaller\Services\ModParts.cs" Link="Engine\ModParts.cs" />
     <Compile Include="..\..\ReduxInstaller\Services\ModInstallService.cs" Link="Engine\ModInstallService.cs" />
     <Compile Include="..\..\ReduxInstaller\Services\DownloadService.cs" Link="Engine\DownloadService.cs" />
     <Compile Include="..\..\ReduxInstaller\Services\GtaVService.cs" Link="Engine\GtaVService.cs" />

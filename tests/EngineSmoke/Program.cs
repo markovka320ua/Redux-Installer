@@ -563,6 +563,42 @@ try
     }
 
     // ------------------------------------------------------------------
+    Section("Mod parts");
+    {
+        Check(ModParts.Classify("update\\update.rpf") == ModParts.Core && ModParts.Classify("common.rpf") == ModParts.Core, "rpf files are the core");
+        Check(ModParts.Classify("x64\\audio\\sfx\\WEAPONS_PLAYER.rpf") == ModParts.Sounds && ModParts.Classify("update/x64/audio/a.rpf") == ModParts.Sounds, "audio folders are sounds");
+        Check(ModParts.Classify("audio.rpf") == ModParts.Core, "a file merely named audio is not a sound folder");
+        Check(ModParts.Classify("reshade-shaders\\Shaders\\a.fx") == ModParts.PostFx && ModParts.Classify("ReShade.ini") == ModParts.PostFx &&
+              ModParts.Classify("dxgi.dll") == ModParts.PostFx && ModParts.Classify("enbseries\\enbeffect.fx") == ModParts.PostFx, "ReShade / ENB files");
+        Check(ModParts.Classify("scripts\\a.dll") == ModParts.Scripts && ModParts.Classify("OpenIV.asi") == ModParts.Scripts && ModParts.Classify("dinput8.dll") == ModParts.Scripts, "scripts and plugins");
+        Check(ModParts.Classify("commandline.txt") == ModParts.Launch, "launch options");
+
+        var gta = NewGame("gta-parts");
+        var zip = MakeZip("parts.zip",
+            ("Pack/update/update.rpf", "MOD-UPDATE"),
+            ("Pack/common.rpf", "MOD-COMMON"),
+            ("Pack/x64/audio/sfx/WEAPONS_PLAYER.rpf", "MOD-WEAPONS"),
+            ("Pack/reshade-shaders/a.fx", "MOD-FX"),
+            ("Pack/ReShade.ini", "INI"),
+            ("Pack/commandline.txt", "-borderless"));
+        var plan = engine.Analyze(zip, gta);
+        var parts = ModParts.Describe(plan);
+        Check(string.Join(",", parts.Select(p => p.Id)) == "Core,Sounds,PostFx,Launch", $"parts in display order (got {string.Join(",", parts.Select(p => p.Id))})");
+        Check(parts[0].FileCount == 2 && parts[2].FileCount == 2 && parts.Sum(p => p.Bytes) == plan.TotalBytes, "file counts and sizes add up");
+
+        var partial = ModParts.Filter(plan, new[] { ModParts.Core, ModParts.Launch });
+        Check(partial.Files.Count == 3 && partial.ReplaceCount == 2 && partial.NewCount == 1 && partial.TotalBytes < plan.TotalBytes, "filtered plan recalculates its counters");
+
+        engine.Install(partial, gta, new InstalledPackage { Name = "Pack" }, null, CancellationToken.None);
+        Check(Read(Path.Combine(gta, "update", "update.rpf")) == "MOD-UPDATE" && File.Exists(Path.Combine(gta, "commandline.txt")), "chosen parts installed");
+        Check(Read(Path.Combine(gta, "x64", "audio", "sfx", "WEAPONS_PLAYER.rpf")) == "ORIGINAL-WEAPONS" && !Directory.Exists(Path.Combine(gta, "reshade-shaders")) && !File.Exists(Path.Combine(gta, "ReShade.ini")), "left-out parts are not touched");
+        Check(engine.FilterForRepair(engine.Analyze(zip, gta), gta).Files.Count == 0, "repair does not bring the left-out parts back");
+
+        engine.Uninstall(gta, restoreChangedFiles: false, null);
+        Check(Read(Path.Combine(gta, "update", "update.rpf")) == "ORIGINAL-UPDATE" && !File.Exists(Path.Combine(gta, "commandline.txt")), "partial install is removed cleanly");
+    }
+
+    // ------------------------------------------------------------------
     Section("Archive library");
     {
         var folder = Path.Combine(work, "library");

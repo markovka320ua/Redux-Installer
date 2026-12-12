@@ -26,6 +26,22 @@ namespace ReduxInstaller.Services
         public int NewCount { get; init; }
         public int SkippedCount { get; init; }
         public int ProtectedCount { get; init; }
+
+        /// <summary>The same plan narrowed down to the given files (counters are recalculated).</summary>
+        public InstallPlan WithFiles(List<PlannedFile> files) => new()
+        {
+            ArchivePath = ArchivePath,
+            Format = Format,
+            RootPrefix = RootPrefix,
+            LooksLikeGtaMod = LooksLikeGtaMod,
+            Variants = Variants,
+            Files = files,
+            TotalBytes = files.Sum(f => f.Size),
+            ReplaceCount = files.Count(f => f.Exists),
+            NewCount = files.Count(f => !f.Exists),
+            SkippedCount = SkippedCount + (Files.Count - files.Count),
+            ProtectedCount = ProtectedCount
+        };
     }
 
     public sealed class ManifestFile

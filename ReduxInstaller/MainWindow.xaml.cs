@@ -366,8 +366,67 @@ namespace ReduxInstaller
             DialogMessage.Visibility = string.IsNullOrWhiteSpace(request.Message) ? Visibility.Collapsed : Visibility.Visible;
 
             DialogOptions.Children.Clear();
-            if (request.Options is { Count: > 0 } options)
+            DialogPrimary.IsEnabled = true;
+            if (request.Checks is { Count: > 0 } checks)
             {
+                // A list of switches: the primary button needs at least one of them on.
+                foreach (var check in checks)
+                {
+                    var text = new StackPanel { Margin = new Thickness(0, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center };
+                    var title = new TextBlock { Style = Ui.Res<Style>("H3"), FontSize = 14 };
+                    title.Inlines.Add(new System.Windows.Documents.Run(check.Title));
+                    if (check.Note.Length > 0)
+                    {
+                        title.Inlines.Add(new System.Windows.Documents.Run("   " + check.Note)
+                        {
+                            FontSize = 12,
+                            FontWeight = FontWeights.Normal,
+                            Foreground = Ui.Res<Brush>("TextMutedBrush")
+                        });
+                    }
+                    text.Children.Add(title);
+                    text.Children.Add(new TextBlock { Text = check.Detail, Style = Ui.Res<Style>("Caption"), FontSize = 12.5, Margin = new Thickness(0, 2, 0, 0) });
+
+                    var toggle = new CheckBox { Style = Ui.Res<Style>("Toggle"), IsChecked = check.IsChecked, VerticalAlignment = VerticalAlignment.Center };
+                    toggle.Click += (_, _) =>
+                    {
+                        check.IsChecked = toggle.IsChecked == true;
+                        DialogPrimary.IsEnabled = checks.Any(c => c.IsChecked);
+                    };
+                    System.Windows.Automation.AutomationProperties.SetName(toggle, check.Title);
+
+                    var row = new Grid();
+                    row.ColumnDefinitions.Add(new ColumnDefinition());
+                    row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                    row.Children.Add(text);
+                    Grid.SetColumn(toggle, 1);
+                    row.Children.Add(toggle);
+
+                    DialogOptions.Children.Add(new Border
+                    {
+                        Background = Ui.Res<Brush>("FillSubtleBrush"),
+                        BorderBrush = Ui.Res<Brush>("StrokeBrush"),
+                        BorderThickness = new Thickness(1),
+                        CornerRadius = new CornerRadius(13),
+                        Padding = new Thickness(15, 11, 13, 11),
+                        Margin = new Thickness(0, 0, 0, 8),
+                        Child = row
+                    });
+                }
+
+                DialogOptionsScroll.MaxHeight = 340;
+                DialogOptionsScroll.Visibility = Visibility.Visible;
+                DialogPrimary.Visibility = Visibility.Visible;
+                DialogPrimary.Content = request.PrimaryText;
+                DialogPrimary.Style = Ui.Res<Style>("BtnPrimary");
+                DialogPrimary.IsEnabled = checks.Any(c => c.IsChecked);
+                DialogSecondary.Visibility = request.SecondaryText != null ? Visibility.Visible : Visibility.Collapsed;
+                DialogSecondary.Content = request.SecondaryText;
+                DialogSecondary.Tag = DialogChoice.Dismissed;
+            }
+            else if (request.Options is { Count: > 0 } options)
+            {
+                DialogOptionsScroll.MaxHeight = 260;
                 // A list of choices: every option is a button, the only footer button cancels.
                 for (var i = 0; i < options.Count; i++)
                 {
@@ -437,7 +496,7 @@ namespace ReduxInstaller
                 CompleteDialog(DialogChoice.Dismissed);
                 e.Handled = true;
             }
-            else if (e.Key == Key.Enter && _activeDialog.Options == null && !_activeDialog.IsDanger)
+            else if (e.Key == Key.Enter && _activeDialog.Options == null && !_activeDialog.IsDanger && DialogPrimary.IsEnabled)
             {
                 CompleteDialog(DialogChoice.Primary);
                 e.Handled = true;
@@ -804,7 +863,12 @@ namespace ReduxInstaller
                         await Task.Delay(100);
                         if (_activeDialog == null) continue;
                         await Shot(name + "-dialog", 400);
-                        CompleteDialog(DialogChoice.Dismissed);
+                        if (_activeDialog?.Checks is { Count: > 1 } switches && script.Contains("parts"))
+                        {
+                            // Leave the second part out, to exercise a partial install.
+                            switches[1].IsChecked = false;
+                        }
+                        CompleteDialog(_activeDialog?.Checks != null ? DialogChoice.Primary : DialogChoice.Dismissed);
                     }
                 }
 
@@ -829,6 +893,10 @@ namespace ReduxInstaller
                     await Shot("12-home-installed");
                     Navigate(PageId.Manage);
                     await Shot("13-manage-installed");
+                    if (script.Contains("parts"))
+                    {
+                        File.WriteAllLines(Path.Combine(folder, "installed-files.txt"), ModInstallService.Instance.LoadManifest(sandbox)!.Files.Select(f => f.Action + " " + f.Path));
+                    }
 
                     NotificationService.Instance.ShowSuccess("Redux Markovka320", L.T("InstallDoneTitle"));
                     NotificationService.Instance.ShowWarning(L.T("GameRunningTitle"), L.T("GameRunningMessage"));
