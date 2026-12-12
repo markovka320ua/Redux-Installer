@@ -3,7 +3,7 @@
 ; Local build: publish the app first (dotnet publish ReduxInstaller -c Release -p:PublishProfile=win-x64).
 
 #ifndef AppVersion
-  #define AppVersion "4.1.0"
+  #define AppVersion "4.2.0"
 #endif
 #ifndef SourceExe
   #define SourceExe "..\ReduxInstaller\bin\Release\net8.0-windows\win-x64\publish\ReduxInstaller.exe"
