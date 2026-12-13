@@ -87,7 +87,7 @@ namespace ReduxInstaller.Services
         public string GetCurrentVersion()
         {
             var version = Assembly.GetExecutingAssembly().GetName().Version;
-            return version != null ? $"{version.Major}.{version.Minor}.{version.Build}" : "4.2.0";
+            return version != null ? $"{version.Major}.{version.Minor}.{version.Build}" : "4.3.0";
         }
 
         public async Task<UpdateCheckResult> CheckForUpdatesAsync()
