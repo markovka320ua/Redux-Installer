@@ -31,6 +31,7 @@ namespace ReduxInstaller.Views
                 _coordinator.PropertyChanged += OnCoordinatorChanged;
                 AppState.Instance.Changed += OnStateChanged;
                 LibraryService.Instance.Changed += OnLibraryChanged;
+                DownloadQueueService.Instance.Changed += OnQueueChanged;
                 SelectTab(_tab);
                 UpdateMode(animate: false);
                 await LoadCatalogAsync(false);
@@ -40,6 +41,7 @@ namespace ReduxInstaller.Views
                 _coordinator.PropertyChanged -= OnCoordinatorChanged;
                 AppState.Instance.Changed -= OnStateChanged;
                 LibraryService.Instance.Changed -= OnLibraryChanged;
+                DownloadQueueService.Instance.Changed -= OnQueueChanged;
             };
             SizeChanged += (_, _) => UpdateColumns();
             PreviewKeyDown += (_, e) =>
@@ -332,6 +334,7 @@ namespace ReduxInstaller.Views
             DetailDescription.Text = string.IsNullOrWhiteSpace(mod.FullDescription) ? mod.ShortDescription : mod.FullDescription;
             DetailImage.Source = mod.Thumbnail;
             DetailVideoButton.Visibility = Vis(mod.HasVideo);
+            DetailQueueButton.Visibility = Vis(!mod.IsDownloaded);
 
             DetailChips.Children.Clear();
             AddChip("IconInfo", mod.Version);
@@ -405,7 +408,8 @@ namespace ReduxInstaller.Views
             var library = LibraryService.Instance;
             var entries = library.Entries;
 
-            LibraryEmpty.Visibility = Vis(entries.Count == 0);
+            RenderQueue();
+            LibraryEmpty.Visibility = Vis(entries.Count == 0 && DownloadQueueService.Instance.Items.Count == 0);
             LibraryCard.Visibility = Vis(entries.Count > 0);
             LibraryEmptyText.Text = L.T(library.IsEnabled ? "LibraryEmptyText" : "LibraryDisabledText");
             LibrarySummary.Text = L.F("LibrarySummary", entries.Count, Fmt.Bytes(entries.Sum(e => e.Size)));
@@ -474,6 +478,134 @@ namespace ReduxInstaller.Views
         }
 
         private void LibraryOpen_Click(object sender, RoutedEventArgs e) => GameFolderActions.OpenFolder(LibraryService.Instance.Folder);
+
+        #endregion
+
+        #region Download queue
+
+        private void QueueMod_Click(object sender, RoutedEventArgs e)
+        {
+            if ((sender as FrameworkElement)?.Tag is ReduxModItem mod) Enqueue(mod);
+        }
+
+        private void DetailQueue_Click(object sender, RoutedEventArgs e)
+        {
+            var mod = _detail;
+            if (mod == null) return;
+            CloseDetails();
+            Enqueue(mod);
+        }
+
+        /// <summary>Puts the archive of a catalog mod into the download queue (library only, nothing is installed).</summary>
+        private static void Enqueue(ReduxModItem mod)
+        {
+            var notify = NotificationService.Instance;
+            switch (DownloadQueueService.Instance.Enqueue(mod.Title, mod.Version, mod.DownloadUrl))
+            {
+                case EnqueueResult.Added:
+                    notify.ShowInfo(L.F("QueueAdded", mod.Title), L.T("QueueAddedHint"));
+                    break;
+                case EnqueueResult.AlreadyQueued:
+                    notify.ShowInfo(L.F("QueueAlready", mod.Title));
+                    break;
+                case EnqueueResult.AlreadyInLibrary:
+                    notify.ShowInfo(L.F("QueueInLibrary", mod.Title));
+                    break;
+                case EnqueueResult.LibraryDisabled:
+                    notify.ShowWarning(L.T("QueueLibraryOff"), L.T("LibraryDisabledText"));
+                    break;
+                default:
+                    notify.ShowError(L.T("InstallFailedTitle"), L.T("ErrorNoDownloadUrl"));
+                    break;
+            }
+        }
+
+        private void OnQueueChanged(object? sender, EventArgs e)
+        {
+            if (_tab == InstallTab.Library) RenderLibrary();
+        }
+
+        private void RenderQueue()
+        {
+            var queue = DownloadQueueService.Instance;
+            var items = queue.Items;
+
+            QueueCard.Visibility = Vis(items.Count > 0);
+            var failed = items.Count(i => i.State == QueueState.Failed);
+            QueueSummary.Text = queue.PendingCount > 0 ? L.F("QueueSummary", queue.PendingCount)
+                : failed > 0 ? L.F("QueueSummaryFailed", failed)
+                : L.T("QueueSummaryDone");
+            QueueClearButton.Visibility = Vis(items.Any(i => i.IsFinished));
+
+            QueueList.Children.Clear();
+            for (var i = 0; i < items.Count; i++)
+            {
+                if (i > 0) QueueList.Children.Add(new Border { Style = Ui.Res<Style>("Divider"), Margin = new Thickness(0, 12, 0, 12) });
+                QueueList.Children.Add(CreateQueueRow(items[i]));
+            }
+        }
+
+        private static FrameworkElement CreateQueueRow(QueueItem item)
+        {
+            var grid = new Grid { DataContext = item };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var (iconKey, brushKey, softKey) = item.State switch
+            {
+                QueueState.Done => ("IconCheckCircle", "SuccessBrush", "SuccessSoftBrush"),
+                QueueState.Failed => ("IconAlert", "DangerBrush", "DangerSoftBrush"),
+                QueueState.Downloading => ("IconDownload", "AccentTextBrush", "AccentSoftBrush"),
+                _ => ("IconHistory", "TextMutedBrush", "FillBrush")
+            };
+            var icon = new System.Windows.Shapes.Path { Data = Ui.Res<Geometry>(iconKey), Style = Ui.Res<Style>("IconPath") };
+            icon.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, brushKey);
+            var tile = new Border { Style = Ui.Res<Style>("IconTile"), Child = icon, VerticalAlignment = VerticalAlignment.Center };
+            tile.SetResourceReference(Border.BackgroundProperty, softKey);
+            grid.Children.Add(tile);
+
+            var title = string.IsNullOrWhiteSpace(item.Version) ? item.Name : $"{item.Name}  ·  {item.Version}";
+            var texts = new StackPanel { Margin = new Thickness(15, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
+            texts.Children.Add(new TextBlock { Text = title, Style = Ui.Res<Style>("H3"), TextTrimming = TextTrimming.CharacterEllipsis });
+
+            var status = new TextBlock { Style = Ui.Res<Style>("Caption"), Margin = new Thickness(0, 2, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
+            status.SetBinding(TextBlock.TextProperty,
+                new System.Windows.Data.Binding(nameof(QueueItem.StatusText)) { Mode = System.Windows.Data.BindingMode.OneWay });
+            texts.Children.Add(status);
+
+            if (item.State == QueueState.Downloading)
+            {
+                var bar = new ProgressBar { Height = 5, Margin = new Thickness(0, 8, 0, 0) };
+                // One-way: the item is read-only for the view (Value binds two-way by default).
+                bar.SetBinding(System.Windows.Controls.Primitives.RangeBase.ValueProperty,
+                    new System.Windows.Data.Binding(nameof(QueueItem.Percent)) { Mode = System.Windows.Data.BindingMode.OneWay });
+                bar.SetBinding(ProgressBar.IsIndeterminateProperty,
+                    new System.Windows.Data.Binding(nameof(QueueItem.IsIndeterminate)) { Mode = System.Windows.Data.BindingMode.OneWay });
+                texts.Children.Add(bar);
+            }
+
+            Grid.SetColumn(texts, 1);
+            grid.Children.Add(texts);
+
+            var remove = new Button
+            {
+                Style = Ui.Res<Style>("BtnIcon"),
+                Width = 40,
+                Height = 40,
+                VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = L.T(item.IsFinished ? "QueueHide" : "CommonCancel")
+            };
+            Ui.SetIcon(remove, Ui.Res<Geometry>("IconClose"));
+            Ui.SetIconSize(remove, 13);
+            remove.Click += (_, _) => DownloadQueueService.Instance.Remove(item);
+            Grid.SetColumn(remove, 2);
+            grid.Children.Add(remove);
+
+            return grid;
+        }
+
+        private void QueueClear_Click(object sender, RoutedEventArgs e) => DownloadQueueService.Instance.ClearFinished();
 
         #endregion
 

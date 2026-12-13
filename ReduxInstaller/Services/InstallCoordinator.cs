@@ -167,7 +167,15 @@ namespace ReduxInstaller.Services
         /// Puts back the mod files that a game update overwrote or removed. The archive comes from the
         /// library, from the original link, or – for a mod installed from a file – from the user.
         /// </summary>
-        public async Task RepairAsync()
+        public Task RepairAsync() => RunOnInstalledAsync(changeParts: false);
+
+        /// <summary>
+        /// Lets the user switch parts of the installed mod (sounds, ReShade, scripts…) on or off
+        /// without installing it again. Needs the archive, like a repair.
+        /// </summary>
+        public Task ChangePartsAsync() => RunOnInstalledAsync(changeParts: true);
+
+        private async Task RunOnInstalledAsync(bool changeParts)
         {
             if (IsBusy) return;
 
@@ -180,7 +188,14 @@ namespace ReduxInstaller.Services
                 return;
             }
 
-            var request = new InstallRequest { Name = package.Name, Version = package.Version, Source = package.Source ?? "", Repair = true };
+            var request = new InstallRequest
+            {
+                Name = package.Name,
+                Version = package.Version,
+                Source = package.Source ?? "",
+                Repair = !changeParts,
+                ChangeParts = changeParts
+            };
 
             var cached = LibraryService.Instance.Find(package.Source);
             if (cached != null)
@@ -194,7 +209,8 @@ namespace ReduxInstaller.Services
             }
             else
             {
-                await NotificationService.Instance.AlertAsync(L.T("RepairPickTitle"), L.F("RepairPickMessage", package.Name));
+                await NotificationService.Instance.AlertAsync(
+                    L.T("RepairPickTitle"), L.F(changeParts ? "PartsPickMessage" : "RepairPickMessage", package.Name));
                 var file = GameFolderActions.PickArchive();
                 if (file == null) return;
                 request.LocalFile = file;
@@ -246,6 +262,7 @@ namespace ReduxInstaller.Services
             public string? Url { get; set; }
             public string? LocalFile { get; set; }
             public bool Repair { get; init; }
+            public bool ChangeParts { get; init; }
         }
 
         private async Task RunInstallAsync(InstallRequest request)
@@ -256,6 +273,7 @@ namespace ReduxInstaller.Services
             var version = request.Version;
             var source = request.Source;
             var repair = request.Repair;
+            var changeParts = request.ChangeParts;
 
             var gtaPath = SettingsService.Instance.GetGtaVPath();
             if (!_gta.IsValidGtaVInstallation(gtaPath))
@@ -269,7 +287,7 @@ namespace ReduxInstaller.Services
             // Something is installed already: replace it cleanly or put the new mod on top?
             var replaceExisting = false;
             var existing = ModInstallService.Instance.LoadManifest(gtaPath);
-            if (existing != null && !repair)
+            if (existing != null && !repair && !changeParts)
             {
                 var choice = await NotificationService.Instance.AskAsync(new DialogRequest
                 {
@@ -372,6 +390,24 @@ namespace ReduxInstaller.Services
                     throw new InstallException(InstallError.NothingToInstall, "No installable files");
                 }
 
+                async Task KeepArchiveAsync(string format)
+                {
+                    // Keep the downloaded archive: re-installing or repairing will not need the internet.
+                    if (downloadedFile == null || request.Url == null || !library.IsEnabled || !File.Exists(downloadedFile)) return;
+
+                    IsIndeterminate = true;
+                    StatusText = L.T("StageSavingArchive");
+                    DetailText = "";
+                    var keep = downloadedFile;
+                    await Task.Run(() => library.Add(keep, name, version, request.Url, format), CancellationToken.None);
+                }
+
+                if (changeParts)
+                {
+                    await ApplyPartsChangeAsync(plan, gtaPath!, name, version, token, KeepArchiveAsync);
+                    return;
+                }
+
                 if (!plan.LooksLikeGtaMod && !repair)
                 {
                     var proceed = await NotificationService.Instance.ConfirmAsync(
@@ -445,16 +481,7 @@ namespace ReduxInstaller.Services
                     () => ModInstallService.Instance.Install(plan, gtaPath!, package, installProgress, token, repair),
                     CancellationToken.None);
 
-                // Keep the downloaded archive: re-installing or repairing will not need the internet.
-                if (downloadedFile != null && request.Url != null && library.IsEnabled && File.Exists(downloadedFile))
-                {
-                    IsIndeterminate = true;
-                    StatusText = L.T("StageSavingArchive");
-                    DetailText = "";
-                    var keep = downloadedFile;
-                    var format = plan.Format;
-                    await Task.Run(() => library.Add(keep, name, version, request.Url, format), CancellationToken.None);
-                }
+                await KeepArchiveAsync(plan.Format);
 
                 HistoryService.Instance.Add(new HistoryEntry
                 {
@@ -496,6 +523,115 @@ namespace ReduxInstaller.Services
                 _cts = null;
                 CleanupDownload(downloadedFile, downloadFolder, gtaPath!);
             }
+        }
+
+        /// <summary>
+        /// "Change parts": shows which parts of the archive are installed, then installs the ones that were
+        /// switched on and takes out the ones that were switched off (their original files come back).
+        /// </summary>
+        private async Task ApplyPartsChangeAsync(
+            InstallPlan plan, string gtaPath, string name, string? version, CancellationToken token, Func<string, Task> keepArchiveAsync)
+        {
+            var manifest = ModInstallService.Instance.LoadManifest(gtaPath)
+                           ?? throw new InstallException(InstallError.NotInstalled, "Nothing is installed");
+
+            var parts = ModParts.Describe(plan);
+            if (parts.Count <= 1)
+            {
+                await keepArchiveAsync(plan.Format);
+                Stage = OperationStage.Idle;
+                await NotificationService.Instance.AlertAsync(L.T("PartsSingleTitle"), L.T("PartsSingleMessage"));
+                return;
+            }
+
+            var installed = new HashSet<string>(ModParts.PartsOf(manifest.Files.Select(f => f.Path)));
+            var checks = parts.Select(p => new DialogCheck
+            {
+                Title = L.T(p.TitleKey),
+                Detail = L.T(p.TextKey),
+                Note = $"{L.F("PartsFiles", p.FileCount)} · {Fmt.Bytes(p.Bytes)}",
+                IsChecked = installed.Contains(p.Id)
+            }).ToList();
+
+            var confirmed = await NotificationService.Instance.ChooseManyAsync(
+                L.T("PartsChangeTitle"), L.T("PartsChangeMessage"), checks, L.T("PartsApply"));
+            if (!confirmed) throw new OperationCanceledException();
+
+            var toAdd = parts.Where((p, i) => checks[i].IsChecked && !installed.Contains(p.Id)).Select(p => p.Id).ToList();
+            var toRemove = parts.Where((p, i) => !checks[i].IsChecked && installed.Contains(p.Id)).Select(p => p.Id).ToHashSet();
+
+            if (toAdd.Count == 0 && toRemove.Count == 0)
+            {
+                await keepArchiveAsync(plan.Format);
+                Stage = OperationStage.Idle;
+                NotificationService.Instance.ShowInfo(L.T("PartsNoChange"));
+                return;
+            }
+
+            LoggingService.Instance.Info(
+                $"Changing parts of '{name}': add [{string.Join(", ", toAdd)}], remove [{string.Join(", ", toRemove)}]");
+
+            var addedFiles = 0;
+            long addedBytes = 0;
+            if (toAdd.Count > 0)
+            {
+                var addPlan = ModParts.Filter(plan, toAdd);
+
+                var free = _gta.GetAvailableDiskSpace(gtaPath);
+                if (free > 0 && free < addPlan.TotalBytes + DiskSpaceMargin)
+                {
+                    Fail(L.T("ErrorDiskSpace"), L.F("ErrorDiskSpaceDetailed", Fmt.Bytes(addPlan.TotalBytes + DiskSpaceMargin), Fmt.Bytes(free)));
+                    return;
+                }
+
+                token.ThrowIfCancellationRequested();
+                Stage = OperationStage.Installing;
+                IsIndeterminate = false;
+                Percent = 0;
+                StatusText = L.T("StageInstalling");
+
+                // "repair" mode: the files join the installed mod, no new layer is recorded.
+                var package = new InstalledPackage { Name = name, Version = version };
+                var progress = new Progress<InstallProgress>(OnInstallProgress);
+                await Task.Run(
+                    () => ModInstallService.Instance.Install(addPlan, gtaPath, package, progress, token, repair: true),
+                    CancellationToken.None);
+                addedFiles = package.FileCount;
+                addedBytes = package.TotalBytes;
+            }
+
+            var removedFiles = 0;
+            if (toRemove.Count > 0)
+            {
+                Stage = OperationStage.Installing;
+                IsIndeterminate = true;
+                StatusText = L.T("StageRemovingParts");
+                DetailText = "";
+
+                var result = await Task.Run(
+                    () => ModInstallService.Instance.Uninstall(gtaPath, false, null, f => toRemove.Contains(ModParts.Classify(f.Path))),
+                    CancellationToken.None);
+                removedFiles = result.Restored + result.Removed + result.KeptChanged;
+            }
+
+            await keepArchiveAsync(plan.Format);
+
+            HistoryService.Instance.Add(new HistoryEntry
+            {
+                Action = HistoryEntry.PartsChanged,
+                Name = name,
+                Version = version,
+                Files = addedFiles + removedFiles,
+                Bytes = addedBytes
+            });
+
+            await AppState.Instance.RefreshAsync();
+
+            Percent = 100;
+            IsIndeterminate = false;
+            ResultTitle = L.T("PartsDoneTitle");
+            ResultMessage = L.F("PartsDoneMessage", addedFiles, removedFiles);
+            Stage = OperationStage.Completed;
         }
 
         private void OnDownloadProgress(DownloadProgressInfo info)

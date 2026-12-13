@@ -125,6 +125,26 @@
                     </Border>
                 </Grid>
 
+                <!-- Parts -->
+                <Border x:Name="PartsCard" Style="{StaticResource Card}" Margin="0,14,0,0">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Style="{StaticResource IconTile}" VerticalAlignment="Center">
+                            <Path Data="{StaticResource IconTune}" Style="{StaticResource IconPath}"/>
+                        </Border>
+                        <StackPanel Grid.Column="1" Margin="15,0,14,0" VerticalAlignment="Center">
+                            <TextBlock Text="{u:Loc PartsCardTitle}" Style="{StaticResource H3}" FontSize="15.5"/>
+                            <TextBlock x:Name="PartsText" Style="{StaticResource Body}" FontSize="13" Margin="0,3,0,0"/>
+                        </StackPanel>
+                        <Button x:Name="PartsButton" Grid.Column="2" Style="{StaticResource BtnSecondary}" u:Ui.Icon="{StaticResource IconTune}"
+                                Content="{u:Loc PartsCardButton}" VerticalAlignment="Center" Click="Parts_Click"/>
+                    </Grid>
+                </Border>
+
                 <!-- Layers -->
                 <Border x:Name="LayersCard" Style="{StaticResource Card}" Margin="0,14,0,0" Visibility="Collapsed">
                     <StackPanel>

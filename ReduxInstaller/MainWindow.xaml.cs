@@ -855,6 +855,9 @@ namespace ReduxInstaller
                 var sandbox = Environment.GetEnvironmentVariable("REDUX_INSTALLER_SHOT_GTA");
                 var inSandbox = !string.IsNullOrEmpty(sandbox) && string.Equals(sandbox, SettingsService.Instance.GetGtaVPath(), StringComparison.OrdinalIgnoreCase);
 
+                // Set to flip the switches of the next "parts" dialog in a specific way.
+                Action<IReadOnlyList<DialogCheck>>? tweakChecks = null;
+
                 // Never hang on a dialog nobody can click: screenshot it and dismiss.
                 async Task Settle(Task operation, string name)
                 {
@@ -863,7 +866,11 @@ namespace ReduxInstaller
                         await Task.Delay(100);
                         if (_activeDialog == null) continue;
                         await Shot(name + "-dialog", 400);
-                        if (_activeDialog?.Checks is { Count: > 1 } switches && script.Contains("parts"))
+                        if (_activeDialog?.Checks is { Count: > 1 } toTweak && tweakChecks != null)
+                        {
+                            tweakChecks(toTweak);
+                        }
+                        else if (_activeDialog?.Checks is { Count: > 1 } switches && script.Contains("parts"))
                         {
                             // Leave the second part out, to exercise a partial install.
                             switches[1].IsChecked = false;
@@ -935,6 +942,71 @@ namespace ReduxInstaller
                     await Settle(removal, "74-remove");
                     await Shot("74-removed", 900);
                     _coordinator.Dismiss();
+                }
+
+                if (script.Contains("changeparts") && inSandbox && LibraryService.Instance.Entries.FirstOrDefault() is { } partsArchive)
+                {
+                    void Dump(string name) => File.WriteAllLines(
+                        Path.Combine(folder, name),
+                        (ModInstallService.Instance.LoadManifest(sandbox)?.Files ?? new()).Select(f => f.Action + " " + f.Path).OrderBy(l => l));
+
+                    Navigate(PageId.Install, InstallTab.Library);
+                    await Settle(_coordinator.InstallFromLibraryAsync(partsArchive), "80-install"); // "parts": the second part is left out
+                    _coordinator.Dismiss();
+                    Dump("80-files.txt");
+                    Navigate(PageId.Manage);
+                    await Shot("81-manage-parts", 1200);
+
+                    // Add the part that was left out, take the third one out.
+                    tweakChecks = checks =>
+                    {
+                        checks[1].IsChecked = true;
+                        checks[2].IsChecked = false;
+                    };
+                    await Settle(_coordinator.ChangePartsAsync(), "82-change");
+                    tweakChecks = null;
+                    await Shot("82-change-done", 900);
+                    Dump("82-files.txt");
+                    _coordinator.Dismiss();
+                    Navigate(PageId.Manage);
+                    await Shot("83-manage-after", 1200);
+
+                    // Nothing switched: must be a no-op.
+                    tweakChecks = _ => { };
+                    await Settle(_coordinator.ChangePartsAsync(), "84-nochange");
+                    tweakChecks = null;
+                    Dump("84-files.txt");
+                    _coordinator.Dismiss();
+
+                    var removal = _coordinator.RemoveAsync();
+                    await Task.Delay(900);
+                    CompleteDialog(DialogChoice.Primary);
+                    await Settle(removal, "85-remove");
+                    Dump("85-files.txt");
+                    _coordinator.Dismiss();
+                }
+
+                var queueSpec = Environment.GetEnvironmentVariable("REDUX_INSTALLER_SHOT_QUEUE");
+                if (script.Contains("queue") && !string.IsNullOrEmpty(queueSpec))
+                {
+                    Navigate(PageId.Install, InstallTab.Library);
+                    var queue = DownloadQueueService.Instance;
+                    var results = new List<string>();
+                    foreach (var spec in queueSpec.Split(';', StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        var pair = spec.Split('|');
+                        results.Add(pair[0] + ": " + queue.Enqueue(pair[0], "1.0", pair[1]));
+                    }
+                    results.Add("again: " + queue.Enqueue("again", null, queueSpec.Split(';')[0].Split('|')[1]));
+
+                    await Shot("90-queue-running", 1300);
+                    await Task.WhenAny(queue.Idle, Task.Delay(60000));
+                    await Shot("91-queue-done", 900);
+                    results.AddRange(queue.Items.Select(i => $"{i.Name} -> {i.State} ({i.StatusText})"));
+                    results.AddRange(LibraryService.Instance.Entries.Select(e => "library: " + e.Name + " " + e.Size));
+                    File.WriteAllLines(Path.Combine(folder, "90-queue.txt"), results);
+                    queue.ClearFinished();
+                    await Shot("92-queue-cleared", 700);
                 }
 
                 if (script.Contains("themes"))

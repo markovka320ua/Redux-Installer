@@ -568,7 +568,12 @@ namespace ReduxInstaller.Services
         /// Files that were modified after installation (typically by a game update):
         /// false keeps their current version, true overwrites them with the saved originals.
         /// </param>
-        public UninstallResult Uninstall(string gtaPath, bool restoreChangedFiles, IProgress<InstallProgress>? progress)
+        /// <param name="only">
+        /// When given, only the matching files are reverted and the rest of the mod stays installed
+        /// (used to take a single part of a mod out).
+        /// </param>
+        public UninstallResult Uninstall(
+            string gtaPath, bool restoreChangedFiles, IProgress<InstallProgress>? progress, Func<ManifestFile, bool>? only = null)
         {
             var manifest = LoadManifest(gtaPath)
                            ?? throw new InstallException(InstallError.NotInstalled, "Nothing is installed");
@@ -577,11 +582,19 @@ namespace ReduxInstaller.Services
             var result = new UninstallResult();
             var remaining = new List<ManifestFile>();
             var done = 0;
+            var total = only == null ? manifest.Files.Count : manifest.Files.Count(only);
 
-            LoggingService.Instance.Info($"Removing mod: {manifest.Files.Count} tracked files (restoreChanged={restoreChangedFiles})");
+            LoggingService.Instance.Info(
+                $"Removing {(only == null ? "mod" : "part of the mod")}: {total} of {manifest.Files.Count} tracked files (restoreChanged={restoreChangedFiles})");
 
             foreach (var record in manifest.Files)
             {
+                if (only != null && !only(record))
+                {
+                    remaining.Add(record);
+                    continue;
+                }
+
                 try
                 {
                     var target = Path.Combine(gtaPath, record.Path);
@@ -638,13 +651,13 @@ namespace ReduxInstaller.Services
                 }
 
                 done++;
-                if (done % 5 == 0 || done == manifest.Files.Count)
+                if (done % 5 == 0 || done == total)
                 {
                     progress?.Report(new InstallProgress
                     {
                         Stage = InstallStage.Removing,
                         FilesDone = done,
-                        FilesTotal = manifest.Files.Count,
+                        FilesTotal = total,
                         CurrentFile = record.Path
                     });
                 }

@@ -41,6 +41,13 @@ namespace ReduxInstaller.Services
             "scripthookvdotnet3.dll", "nativetrainer.asi"
         };
 
+        /// <summary>The parts the given files (paths relative to the game folder) fall into, in display order.</summary>
+        public static List<string> PartsOf(IEnumerable<string> relativePaths)
+        {
+            var found = new HashSet<string>(relativePaths.Select(Classify));
+            return Order.Where(found.Contains).ToList();
+        }
+
         /// <summary>The part a file (path relative to the game folder) belongs to.</summary>
         public static string Classify(string relativePath)
         {

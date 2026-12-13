@@ -594,8 +594,114 @@ try
         Check(Read(Path.Combine(gta, "x64", "audio", "sfx", "WEAPONS_PLAYER.rpf")) == "ORIGINAL-WEAPONS" && !Directory.Exists(Path.Combine(gta, "reshade-shaders")) && !File.Exists(Path.Combine(gta, "ReShade.ini")), "left-out parts are not touched");
         Check(engine.FilterForRepair(engine.Analyze(zip, gta), gta).Files.Count == 0, "repair does not bring the left-out parts back");
 
+        // ---- changing the parts of an installed mod
+        var weapons = Path.Combine(gta, "x64", "audio", "sfx", "WEAPONS_PLAYER.rpf");
+        var before = engine.LoadManifest(gta)!;
+        Check(string.Join(",", ModParts.PartsOf(before.Files.Select(f => f.Path))) == "Core,Launch", "installed parts are read from the manifest");
+
+        var addSounds = ModParts.Filter(engine.Analyze(zip, gta), new[] { ModParts.Sounds, ModParts.PostFx });
+        engine.Install(addSounds, gta, new InstalledPackage { Name = "Pack" }, null, CancellationToken.None, repair: true);
+        var added = engine.LoadManifest(gta)!;
+        Check(Read(weapons) == "MOD-WEAPONS" && File.Exists(Path.Combine(gta, "ReShade.ini")) && added.Files.Count == 6 && added.Packages.Count == 1,
+            "a part is added to the installed mod without a new layer");
+        Check(engine.GetHealth(gta, added).IsHealthy, "the mod is healthy after adding a part");
+
+        var cut = engine.Uninstall(gta, restoreChangedFiles: false, null, f => ModParts.Classify(f.Path) is ModParts.Core or ModParts.PostFx);
+        var left = engine.LoadManifest(gta);
+        Check(cut.Restored == 2 && cut.Removed == 2 && cut.Failed == 0, $"only the chosen parts are taken out (restored {cut.Restored}, removed {cut.Removed})");
+        Check(Read(Path.Combine(gta, "update", "update.rpf")) == "ORIGINAL-UPDATE" && Read(Path.Combine(gta, "common.rpf")) == "ORIGINAL-COMMON" &&
+              !File.Exists(Path.Combine(gta, "ReShade.ini")) && !Directory.Exists(Path.Combine(gta, "reshade-shaders")), "their original files are back");
+        Check(Read(weapons) == "MOD-WEAPONS" && File.Exists(Path.Combine(gta, "commandline.txt")), "the other parts stay installed");
+        Check(left != null && left.Files.Count == 2 && left.Packages.Count == 1 && engine.GetHealth(gta, left).IsHealthy &&
+              string.Join(",", ModParts.PartsOf(left.Files.Select(f => f.Path))) == "Sounds,Launch", "the manifest keeps tracking what is left");
+        Check(!File.Exists(Path.Combine(ModInstallService.GetBackupFolder(gta), "update", "update.rpf")) &&
+              File.Exists(Path.Combine(ModInstallService.GetBackupFolder(gta), "x64", "audio", "sfx", "WEAPONS_PLAYER.rpf")), "only the backups still needed are kept");
+
         engine.Uninstall(gta, restoreChangedFiles: false, null);
-        Check(Read(Path.Combine(gta, "update", "update.rpf")) == "ORIGINAL-UPDATE" && !File.Exists(Path.Combine(gta, "commandline.txt")), "partial install is removed cleanly");
+        Check(Read(Path.Combine(gta, "update", "update.rpf")) == "ORIGINAL-UPDATE" && Read(weapons) == "ORIGINAL-WEAPONS" &&
+              !File.Exists(Path.Combine(gta, "commandline.txt")) && engine.LoadManifest(gta) == null, "partial install is removed cleanly");
+    }
+
+    // ------------------------------------------------------------------
+    Section("Download queue");
+    {
+        var folder = Path.Combine(work, "queue-library");
+        var library = new LibraryService(folder);
+        var sources = new Dictionary<string, string>
+        {
+            ["https://example.com/q1.zip"] = MakeZip("q1.zip", ("update/update.rpf", "Q1")),
+            ["https://example.com/q2.zip"] = MakeZip("q2.zip", ("update/update.rpf", "Q2-LONGER"))
+        };
+        var notArchive = Path.Combine(work, "q-page.html");
+        File.WriteAllText(notArchive, "<html>not an archive</html>");
+        sources["https://example.com/page"] = notArchive;
+
+        var order = new List<string>();
+        var running = 0;
+        var overlapped = false;
+        var queue = new DownloadQueueService(library, async (url, file, progress, token) =>
+        {
+            if (Interlocked.Increment(ref running) > 1) overlapped = true;
+            try
+            {
+                order.Add(Path.GetFileName(url));
+                await Task.Delay(30, token);
+                if (!sources.TryGetValue(url, out var source)) throw new IOException("offline");
+                File.Copy(source, file, overwrite: true);
+                progress.Report(new DownloadProgressInfo { BytesReceived = 10, TotalBytes = 10 });
+            }
+            finally
+            {
+                Interlocked.Decrement(ref running);
+            }
+        });
+
+        Check(queue.Enqueue("Empty", null, "  ") == EnqueueResult.NoLink, "an entry without a link is refused");
+        Check(queue.Enqueue("Q1", "1.0", "https://example.com/q1.zip") == EnqueueResult.Added, "first archive queued");
+        Check(queue.Enqueue("Q1 again", null, "https://EXAMPLE.com/q1.zip") == EnqueueResult.AlreadyQueued, "the same link is not queued twice");
+        Check(queue.Enqueue("Broken", null, "https://example.com/missing.zip") == EnqueueResult.Added &&
+              queue.Enqueue("Page", null, "https://example.com/page") == EnqueueResult.Added &&
+              queue.Enqueue("Q2", null, "https://example.com/q2.zip") == EnqueueResult.Added, "more archives queued behind it");
+
+        var skipped = queue.Items.First(i => i.Name == "Page");
+        Check(queue.PendingCount == 4, "four downloads pending");
+        queue.Idle.Wait(TimeSpan.FromSeconds(20));
+
+        Check(!overlapped && string.Join(" ", order) == "q1.zip missing.zip page q2.zip", $"downloads run one at a time, in order ({string.Join(" ", order)})");
+        Check(library.Entries.Count == 2 && library.Find("https://example.com/q1.zip")?.Version == "1.0" && library.Find("https://example.com/q2.zip") != null,
+            "finished archives are in the library");
+        Check(queue.Items.Single(i => i.Name == "Q1").State == QueueState.Done && queue.Items.Single(i => i.Name == "Broken").State == QueueState.Failed,
+            "a failed download does not stop the queue");
+        Check(skipped.State == QueueState.Failed && library.Find("https://example.com/page") == null, "a file that is not an archive is not kept");
+        Check(!Directory.Exists(Path.Combine(folder, "_queue")) || !Directory.EnumerateFiles(Path.Combine(folder, "_queue")).Any(), "no temporary files are left");
+        Check(queue.PendingCount == 0 && queue.Enqueue("Q1", null, "https://example.com/q1.zip") == EnqueueResult.AlreadyInLibrary, "an archive already in the library is not downloaded again");
+
+        sources["https://example.com/missing.zip"] = MakeZip("q3.zip", ("update/update.rpf", "Q3"));
+        Check(queue.Enqueue("Broken", null, "https://example.com/missing.zip") == EnqueueResult.Added && queue.Items.Count(i => i.Name == "Broken") == 1, "retrying replaces the failed row");
+        queue.Idle.Wait(TimeSpan.FromSeconds(20));
+        Check(library.Entries.Count == 3, "the retry succeeds");
+
+        queue.ClearFinished();
+        Check(queue.Items.Count == 0, "finished rows can be cleared");
+
+        // cancelling: the one being downloaded and one that is still waiting
+        var gate = new TaskCompletionSource();
+        var slow = new DownloadQueueService(library, async (url, file, progress, token) =>
+        {
+            await gate.Task.WaitAsync(token);
+            File.Copy(sources["https://example.com/q1.zip"], file, overwrite: true);
+        });
+        slow.Enqueue("Slow A", null, "https://example.com/slow-a.zip");
+        slow.Enqueue("Slow B", null, "https://example.com/slow-b.zip");
+        slow.Enqueue("Slow C", null, "https://example.com/slow-c.zip");
+        SpinWait.SpinUntil(() => slow.Items[0].State == QueueState.Downloading, 5000);
+        slow.Remove(slow.Items[1]);
+        slow.Remove(slow.Items[0]);
+        gate.SetResult();
+        slow.Idle.Wait(TimeSpan.FromSeconds(20));
+        Check(slow.Items.Count == 1 && slow.Items[0].Name == "Slow C" && slow.Items[0].State == QueueState.Done, "cancelled downloads are dropped, the rest continue");
+        Check(library.Find("https://example.com/slow-a.zip") == null && library.Find("https://example.com/slow-b.zip") == null && library.Find("https://example.com/slow-c.zip") != null,
+            "only the archive that was not cancelled is kept");
     }
 
     // ------------------------------------------------------------------

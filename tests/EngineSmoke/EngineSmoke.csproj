@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>EngineSmoke</RootNamespace>
+    <DefineConstants>$(DefineConstants);ENGINE_TESTS</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="SharpCompress" Version="0.50.12" />
@@ -23,6 +24,7 @@
     <Compile Include="..\..\ReduxInstaller\Services\SettingsService.cs" Link="Engine\SettingsService.cs" />
     <Compile Include="..\..\ReduxInstaller\Services\LibraryService.cs" Link="Engine\LibraryService.cs" />
     <Compile Include="..\..\ReduxInstaller\Services\GameCacheService.cs" Link="Engine\GameCacheService.cs" />
+    <Compile Include="..\..\ReduxInstaller\Services\DownloadQueueService.cs" Link="Engine\DownloadQueueService.cs" />
     <Compile Include="..\..\ReduxInstaller\Utilities\Fmt.cs" Link="Engine\Fmt.cs" />
   </ItemGroup>
 </Project>

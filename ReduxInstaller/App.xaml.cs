@@ -56,7 +56,12 @@ namespace ReduxInstaller
         {
             try
             {
-                _singleInstance = new Mutex(false, @"Local\ReduxInstaller.SingleInstance");
+                var name = @"Local\ReduxInstaller.SingleInstance";
+#if DEBUG
+                // Scripted test runs (their own data folder) must not collide with the copy the user has open.
+                if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("REDUX_INSTALLER_SHOTS"))) name += ".Shots";
+#endif
+                _singleInstance = new Mutex(false, name);
                 // After a self-restart the previous process may still be closing: give it a moment.
                 return _singleInstance.WaitOne(isRestart ? TimeSpan.FromSeconds(10) : TimeSpan.Zero);
             }

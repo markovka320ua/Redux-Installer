@@ -58,6 +58,7 @@ namespace ReduxInstaller.Views
             InstalledPanel.Visibility = Vis(manifest != null && !removing);
             EmptyCard.Visibility = Vis(manifest == null && !removing);
             RemoveButton.IsEnabled = !_coordinator.IsBusy;
+            PartsButton.IsEnabled = !_coordinator.IsBusy;
 
             if (manifest != null)
             {
@@ -74,6 +75,9 @@ namespace ReduxInstaller.Views
                 StatAdded.Text = manifest.AddedCount.ToString("N0");
                 StatSize.Text = Fmt.Bytes(manifest.TotalBytes);
                 StatBackup.Text = Fmt.Bytes(state.BackupBytes);
+
+                var parts = ModParts.PartsOf(manifest.Files.Select(f => f.Path));
+                PartsText.Text = L.F("PartsCardText", string.Join(", ", parts.Select(id => L.T("Part_" + id))));
 
                 RenderHealth(state.Health);
                 RenderLayers(manifest);
@@ -145,11 +149,13 @@ namespace ReduxInstaller.Views
                 var installed = entry.Action == HistoryEntry.Installed;
                 var repaired = entry.Action == HistoryEntry.Repaired;
                 var name = string.IsNullOrWhiteSpace(entry.Version) ? entry.Name : $"{entry.Name} {entry.Version}";
-                var title = L.F(repaired ? "HistoryRepaired" : installed ? "HistoryInstalled" : "HistoryRemoved", name);
+                var parts = entry.Action == HistoryEntry.PartsChanged;
+                var title = L.F(parts ? "HistoryParts" : repaired ? "HistoryRepaired" : installed ? "HistoryInstalled" : "HistoryRemoved", name);
                 var sub = $"{entry.TimeUtc.ToLocalTime():g}  ·  {L.F("FilesCount", entry.Files)}  ·  {Fmt.Bytes(entry.Bytes)}";
 
                 HistoryList.Children.Add(
-                    repaired ? CreateRow("IconWrench", "SuccessBrush", "SuccessSoftBrush", title, sub)
+                    parts ? CreateRow("IconTune", "AccentTextBrush", "AccentSoftBrush", title, sub)
+                    : repaired ? CreateRow("IconWrench", "SuccessBrush", "SuccessSoftBrush", title, sub)
                     : installed ? CreateRow("IconDownload", "AccentTextBrush", "AccentSoftBrush", title, sub)
                     : CreateRow("IconTrash", "DangerBrush", "DangerSoftBrush", title, sub));
             }
@@ -202,6 +208,19 @@ namespace ReduxInstaller.Views
         private async void Play_Click(object sender, RoutedEventArgs e) => await GameFolderActions.LaunchGameAsync();
 
         private async void Remove_Click(object sender, RoutedEventArgs e) => await _coordinator.RemoveAsync();
+
+        private async void Parts_Click(object sender, RoutedEventArgs e)
+        {
+            _repairRequested = true; // same as a repair: once it really starts, its progress is on the Install page
+            try
+            {
+                await _coordinator.ChangePartsAsync();
+            }
+            finally
+            {
+                _repairRequested = false;
+            }
+        }
 
         private async void Repair_Click(object sender, RoutedEventArgs e)
         {
