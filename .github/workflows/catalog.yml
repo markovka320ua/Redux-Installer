@@ -1,0 +1,65 @@
+name: Catalog check
+
+# Every day: checks that every download link of the catalog still works and refreshes what each
+# archive has inside ("contents": redux / gunpack / sounds).
+#   - "contents" changed      → redux_mods.json is committed by the bot
+#   - a link stopped working  → an issue is opened (and closed by itself once it works again)
+# Can also be started by hand: Actions → Catalog check → Run workflow.
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: catalog-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    # Only in the main repository: a fork must not commit or open issues on its own.
+    if: github.repository == 'markovka320ua/Redux-Installer'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ISSUE_TITLE: 'Catalog: download links do not work'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Check links and archive contents
+        run: node tools/catalog-contents.mjs --report "$RUNNER_TEMP/broken.md"
+
+      - name: Commit the refreshed catalog
+        run: |
+          if git diff --quiet -- redux_mods.json; then
+            echo "The catalog did not change."
+            exit 0
+          fi
+          node -e "JSON.parse(require('fs').readFileSync('redux_mods.json','utf8'))"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore: refresh catalog contents" -- redux_mods.json
+          git pull --rebase
+          git push
+
+      - name: Report broken links
+        run: |
+          number=$(gh issue list --state open --limit 100 --json number,title \
+            --jq "[.[] | select(.title == \"$ISSUE_TITLE\")][0].number // empty")
+          if [ -f "$RUNNER_TEMP/broken.md" ]; then
+            if [ -n "$number" ]; then
+              gh issue edit "$number" --body-file "$RUNNER_TEMP/broken.md"
+            else
+              gh issue create --title "$ISSUE_TITLE" --body-file "$RUNNER_TEMP/broken.md"
+            fi
+          elif [ -n "$number" ]; then
+            gh issue close "$number" --comment "Every link works again."
+          fi

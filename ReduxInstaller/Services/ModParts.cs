@@ -10,6 +10,17 @@ namespace ReduxInstaller.Services
         /// <summary>Localization keys: "Part_&lt;Id&gt;" and "Part_&lt;Id&gt;_Text".</summary>
         public string TitleKey => "Part_" + Id;
         public string TextKey => "Part_" + Id + "_Text";
+
+        /// <summary>Resource key of the icon shown next to the part in the "what to install" dialog.</summary>
+        public string IconKey => Id switch
+        {
+            ModParts.Gunpack => "IconTarget",
+            ModParts.Sounds => "IconVolume",
+            ModParts.PostFx => "IconPalette",
+            ModParts.Scripts => "IconCode",
+            ModParts.Launch => "IconPlay",
+            _ => "IconSparkle"
+        };
     }
 
     /// <summary>
@@ -19,13 +30,43 @@ namespace ReduxInstaller.Services
     public static class ModParts
     {
         public const string Core = "Core";
+        public const string Gunpack = "Gunpack";
         public const string Sounds = "Sounds";
         public const string PostFx = "PostFx";
         public const string Scripts = "Scripts";
         public const string Launch = "Launch";
 
         /// <summary>The order the parts are shown in.</summary>
-        private static readonly string[] Order = { Core, Sounds, PostFx, Scripts, Launch };
+        private static readonly string[] Order = { Core, Gunpack, Sounds, PostFx, Scripts, Launch };
+
+        /// <summary>What an archive contains, as written in the catalog ("contents") and kept for library archives.</summary>
+        public const string TagRedux = "redux";
+        public const string TagGunpack = "gunpack";
+        public const string TagSounds = "sounds";
+
+        /// <summary>
+        /// The content tags of a set of files (paths relative to the game folder): the Redux itself (game
+        /// archives outside the weapon and audio folders), a gun pack, sounds.
+        /// </summary>
+        public static List<string> Tags(IEnumerable<string> relativePaths)
+        {
+            bool redux = false, gunpack = false, sounds = false;
+            foreach (var path in relativePaths)
+            {
+                switch (Classify(path))
+                {
+                    case Gunpack: gunpack = true; break;
+                    case Sounds: sounds = true; break;
+                    case Core when path.EndsWith(".rpf", StringComparison.OrdinalIgnoreCase): redux = true; break;
+                }
+            }
+
+            var tags = new List<string>();
+            if (redux) tags.Add(TagRedux);
+            if (gunpack) tags.Add(TagGunpack);
+            if (sounds) tags.Add(TagSounds);
+            return tags;
+        }
 
         private static readonly HashSet<string> PostFxRootFiles = new(StringComparer.OrdinalIgnoreCase)
         {
@@ -46,6 +87,18 @@ namespace ReduxInstaller.Services
         {
             var found = new HashSet<string>(relativePaths.Select(Classify));
             return Order.Where(found.Contains).ToList();
+        }
+
+        /// <summary>
+        /// Like <see cref="PartsOf"/>, but the Redux itself counts only when a game archive (*.rpf) comes with it:
+        /// a stray picture or text file next to a gun pack must not pass for a whole Redux.
+        /// </summary>
+        public static List<string> PartsThatCount(IEnumerable<string> relativePaths)
+        {
+            var paths = relativePaths.ToList();
+            var parts = PartsOf(paths);
+            if (!paths.Any(p => Classify(p) == Core && p.EndsWith(".rpf", StringComparison.OrdinalIgnoreCase))) parts.Remove(Core);
+            return parts;
         }
 
         /// <summary>The part a file (path relative to the game folder) belongs to.</summary>
@@ -74,6 +127,12 @@ namespace ReduxInstaller.Services
             for (var i = 0; i < segments.Length - 1; i++)
             {
                 if (string.Equals(segments[i], "audio", StringComparison.OrdinalIgnoreCase)) return Sounds;
+            }
+
+            // update\x64\dlcpacks\<pack>\dlc.rpf: where Redux builds keep their weapon models (the "gun pack").
+            for (var i = 0; i < segments.Length - 1; i++)
+            {
+                if (string.Equals(segments[i], "dlcpacks", StringComparison.OrdinalIgnoreCase)) return Gunpack;
             }
 
             return Core;

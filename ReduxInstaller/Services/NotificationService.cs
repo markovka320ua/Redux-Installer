@@ -33,6 +33,9 @@ namespace ReduxInstaller.Services
 
         /// <summary>Short muted text next to the title (e.g. a size).</summary>
         public string Note { get; init; } = "";
+
+        /// <summary>Resource key of an icon shown before the title ("IconTarget"…); empty for none.</summary>
+        public string Icon { get; init; } = "";
         public bool IsChecked { get; set; } = true;
     }
 
@@ -44,6 +47,9 @@ namespace ReduxInstaller.Services
         public string PrimaryText { get; init; } = "OK";
         public string? SecondaryText { get; init; }
         public bool IsDanger { get; init; }
+
+        /// <summary>Resource key of the header icon; null = the icon that goes with <see cref="Type"/>.</summary>
+        public string? Icon { get; init; }
 
         /// <summary>When set, the dialog shows a list of choices instead of the buttons.</summary>
         public IReadOnlyList<string>? Options { get; init; }
@@ -141,6 +147,7 @@ namespace ReduxInstaller.Services
                 Title = title,
                 Message = message,
                 Checks = checks,
+                Icon = "IconTune",
                 PrimaryText = confirmText,
                 SecondaryText = LocalizationService.Instance.GetString("CommonCancel")
             };

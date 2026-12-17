@@ -14,6 +14,9 @@ namespace ReduxInstaller.Services
         public string FileName { get; set; } = "";
         public long Size { get; set; }
         public DateTime AddedUtc { get; set; }
+
+        /// <summary>What is inside ("redux", "gunpack", "sounds"); null for archives kept by older versions.</summary>
+        public List<string>? Contents { get; set; }
     }
 
     /// <summary>
@@ -78,7 +81,8 @@ namespace ReduxInstaller.Services
         /// Moves a downloaded archive into the library. Returns null (and leaves the file alone)
         /// when the library drive is short on space or the move fails.
         /// </summary>
-        public LibraryEntry? Add(string archivePath, string name, string? version, string source, string format)
+        public LibraryEntry? Add(
+            string archivePath, string name, string? version, string source, string format, IReadOnlyList<string>? contents = null)
         {
             try
             {
@@ -109,7 +113,8 @@ namespace ReduxInstaller.Services
                     Version = version,
                     Source = source,
                     Size = info.Length,
-                    AddedUtc = DateTime.UtcNow
+                    AddedUtc = DateTime.UtcNow,
+                    Contents = contents?.ToList()
                 };
                 entry.FileName = BuildFileName(name, version, entry.Id, format);
 

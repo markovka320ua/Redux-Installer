@@ -623,6 +623,135 @@ try
     }
 
     // ------------------------------------------------------------------
+    Section("Gun pack: detection and mixing two mods");
+    {
+        Check(ModParts.Classify("update\\x64\\dlcpacks\\mpairraces\\dlc.rpf") == ModParts.Gunpack &&
+              ModParts.Classify("update/x64/dlcpacks/patchday5ng/dlc1.rpf") == ModParts.Gunpack, "dlcpacks are the gun pack");
+        Check(ModParts.Classify("update\\update.rpf") == ModParts.Core && ModParts.Classify("x64\\audio\\sfx\\dlcpacks.rpf") == ModParts.Sounds, "update.rpf and audio stay what they were");
+        Check(string.Join(",", ModParts.Tags(new[] { "update\\update.rpf", "x64\\audio\\sfx\\RESIDENT.rpf", "x64\\metadata.dat" })) == "redux,sounds", "tags: Redux with sounds");
+        Check(string.Join(",", ModParts.Tags(new[] { "update\\x64\\dlcpacks\\mpxmas_604490\\dlc.rpf", "readme.txt" })) == "gunpack", "tags: a pure gun pack");
+        Check(string.Join(",", ModParts.Tags(new[] { "common.rpf", "update\\x64\\dlcpacks\\a\\dlc.rpf", "x64\\audio\\occlusion.rpf" })) == "redux,gunpack,sounds", "tags: everything");
+
+        // archives packed without the path from the game folder
+        var bare = ModLayout.DetectRoot(new[] { "GunPack/mpairraces/dlc.rpf", "GunPack/patchday5ng/dlc1.rpf", "GunPack/readme.txt" });
+        Check(bare.LooksLikeGtaMod && bare.Prefix == "GunPack" && bare.Target == "update\\x64\\dlcpacks" &&
+              ModLayout.MapToRelativePath("GunPack/patchday5ng/dlc1.rpf", bare.Prefix, out _, bare.Target) == "update\\x64\\dlcpacks\\patchday5ng\\dlc1.rpf",
+            "bare pack folders go to update\\x64\\dlcpacks");
+        var short1 = ModLayout.DetectRoot(new[] { "dlcpacks/mpxmas_604490/dlc.rpf" });
+        Check(short1.Prefix == "" && short1.Target == "update\\x64" && ModLayout.MapToRelativePath("dlcpacks/mpxmas_604490/dlc.rpf", "", out _, short1.Target) == "update\\x64\\dlcpacks\\mpxmas_604490\\dlc.rpf",
+            "a 'dlcpacks' folder goes to update\\x64");
+        var sfx = ModLayout.DetectRoot(new[] { "My sounds/sfx/WEAPONS_PLAYER.rpf", "My sounds/sfx/RESIDENT.rpf" });
+        Check(sfx.Prefix == "My sounds" && sfx.Target == "x64\\audio" && ModLayout.DetectRoot(new[] { "audio/sfx/RESIDENT.rpf" }).Target == "x64", "sound packs: 'sfx' and 'audio' folders");
+        var full = ModLayout.DetectRoot(new[] { "Pack/update/x64/dlcpacks/mpairraces/dlc.rpf", "Pack/x64/audio/sfx/RESIDENT.rpf" });
+        Check(full.Prefix == "Pack" && full.Target == "", "a full path is left alone");
+        Check(!ModLayout.DetectRoot(new[] { "photos/a.jpg", "photos/b.jpg" }).LooksLikeGtaMod, "unrelated archives are still not mods");
+        Check(!ModLayout.DetectRoot(new[] { "App/app.exe", "App/audio/click.wav" }).LooksLikeGtaMod &&
+              !ModLayout.DetectRoot(new[] { "x/sfx/a.wav" }).LooksLikeGtaMod &&
+              !ModLayout.DetectRoot(new[] { "Docs/dlcpacks/list.txt" }).LooksLikeGtaMod, "an 'audio' folder without game archives is not a sound pack");
+        var both = ModLayout.DetectRoot(new[] { "Pack/mpx/dlc.rpf", "Pack/sfx/WEAPONS_PLAYER.rpf" });
+        Check(ModLayout.MapToRelativePath("Pack/mpx/dlc.rpf", both.Prefix, out _, both.Target) == "update\\x64\\dlcpacks\\mpx\\dlc.rpf" &&
+              ModLayout.MapToRelativePath("Pack/sfx/WEAPONS_PLAYER.rpf", both.Prefix, out _, both.Target) == "x64\\audio\\sfx\\WEAPONS_PLAYER.rpf",
+            "a gun pack and sounds in one shorthand archive each go to their own place");
+        Check(string.Join(",", ModParts.PartsThatCount(new[] { "update\\x64\\dlcpacks\\p\\dlc.rpf", "Screenshots\\1.jpg" })) == "Gunpack" &&
+              ModParts.PartsThatCount(new[] { "update\\update.rpf" }).Contains(ModParts.Core), "a stray file next to a gun pack does not pass for a Redux");
+
+        var gunOnly = MakeZip("gun-only.zip", ("GunPack/mpairraces/dlc.rpf", "GUN-RACES"), ("GunPack/patchday5ng/dlc1.rpf", "GUN-PATCH"), ("GunPack/readme.txt", "hi"));
+        var gunGame = NewGame("gta-gunonly");
+        var gunPlan = engine.Analyze(gunOnly, gunGame);
+        Check(gunPlan.LooksLikeGtaMod && gunPlan.Files.Count == 2 && gunPlan.Files.All(f => f.RelativePath.StartsWith("update\\x64\\dlcpacks\\")) &&
+              string.Join(",", ModParts.Tags(gunPlan.Files.Select(f => f.RelativePath))) == "gunpack", "a pure gun pack archive is recognised");
+        engine.Install(gunPlan, gunGame, new InstalledPackage { Name = "Guns" }, null, CancellationToken.None);
+        Check(Read(Path.Combine(gunGame, "update", "x64", "dlcpacks", "mpairraces", "dlc.rpf")) == "GUN-RACES" && !File.Exists(Path.Combine(gunGame, "mpairraces", "dlc.rpf")), "and lands in the right folder");
+        Check(engine.Analyze(gunOnly, gunGame, gunPlan.RootPrefix).Files.All(f => f.RelativePath.StartsWith("update\\x64\\dlcpacks\\")), "re-analysing with the same root keeps the target");
+        engine.Uninstall(gunGame, false, null);
+        Check(!Directory.Exists(Path.Combine(gunGame, "update", "x64")), "removing it leaves no empty folders");
+
+        var gta = NewGame("gta-mix");
+        Write(Path.Combine(gta, "update", "x64", "dlcpacks", "mpxmas", "dlc.rpf"), "ORIGINAL-XMAS");
+        var pack = (string name) => Path.Combine(gta, "update", "x64", "dlcpacks", name, "dlc.rpf");
+        var update = Path.Combine(gta, "update", "update.rpf");
+        var weapons = Path.Combine(gta, "x64", "audio", "sfx", "WEAPONS_PLAYER.rpf");
+
+        var alpha = MakeZip("mix-alpha.zip",
+            ("A/update/update.rpf", "ALPHA-UPDATE"),
+            ("A/update/x64/dlcpacks/mpxmas/dlc.rpf", "ALPHA-XMAS"),
+            ("A/update/x64/dlcpacks/mpairraces/dlc.rpf", "ALPHA-RACES"),
+            ("A/x64/audio/sfx/WEAPONS_PLAYER.rpf", "ALPHA-WEAPONS"));
+        var beta = MakeZip("mix-beta.zip",
+            ("B/update/update.rpf", "BETA-UPDATE"),
+            ("B/update/x64/dlcpacks/mpxmas/dlc.rpf", "BETA-XMAS"),
+            ("B/update/x64/dlcpacks/patchday5ng/dlc1.rpf", "BETA-PATCH"));
+
+        var planA = engine.Analyze(alpha, gta);
+        Check(string.Join(",", ModParts.Describe(planA).Select(p => p.Id)) == "Core,Gunpack,Sounds", "the archive is split into Redux, gun pack and sounds");
+        engine.Install(planA, gta, new InstalledPackage { Name = "Alpha" }, null, CancellationToken.None);
+
+        // Beta's gun pack on top of Alpha: install the part, then take out what Alpha had in it.
+        var planB = ModParts.Filter(engine.Analyze(beta, gta), new[] { ModParts.Gunpack });
+        engine.Install(planB, gta, new InstalledPackage { Name = "Beta" }, null, CancellationToken.None);
+        var incoming = new HashSet<string>(planB.Files.Select(f => f.RelativePath), StringComparer.OrdinalIgnoreCase);
+        engine.Uninstall(gta, false, null, f => ModParts.Classify(f.Path) == ModParts.Gunpack && !incoming.Contains(f.Path));
+
+        var mixed = engine.LoadManifest(gta)!;
+        Check(Read(update) == "ALPHA-UPDATE" && Read(weapons) == "ALPHA-WEAPONS", "Redux and sounds stay from the first mod");
+        Check(Read(pack("mpxmas")) == "BETA-XMAS" && Read(pack("patchday5ng").Replace("dlc.rpf", "dlc1.rpf")) == "BETA-PATCH" && !File.Exists(pack("mpairraces")),
+            "the gun pack is the second mod's, nothing of the first one's is left in it");
+        Check(mixed.Files.Count == 4 && mixed.Packages.Count == 2 && engine.GetHealth(gta, mixed).IsHealthy, "both mods are tracked, the install is healthy");
+        Check(mixed.Files.Where(f => ModParts.Classify(f.Path) == ModParts.Gunpack).All(f => f.Owner == "Beta") &&
+              mixed.Files.Where(f => ModParts.Classify(f.Path) != ModParts.Gunpack).All(f => f.Owner == "Alpha"), "every file remembers the mod it came from");
+        Check(File.Exists(Path.Combine(ModInstallService.GetBackupFolder(gta), "update", "x64", "dlcpacks", "mpxmas", "dlc.rpf")), "the game's original pack is still in the backup");
+
+        // repair looks only at the damaged mod's own files
+        File.WriteAllText(pack("mpxmas"), "overwritten by a game update, longer than before");
+        Check(engine.FindDamagedOwner(gta) == "Beta", "the damaged mod is found by its files");
+        Check(engine.FilterForRepair(engine.Analyze(alpha, gta), gta, "Alpha").Files.Count == 0, "the other mod's archive is not used to repair it");
+        var fix = engine.FilterForRepair(engine.Analyze(beta, gta), gta, "Beta");
+        Check(fix.Files.Count == 1, "only the damaged file is repaired");
+        engine.Install(fix, gta, new InstalledPackage { Name = "Beta" }, null, CancellationToken.None, repair: true);
+        Check(Read(pack("mpxmas")) == "BETA-XMAS" && engine.FindDamagedOwner(gta) == null, "repaired from the right archive");
+
+        // taking the second mod's part out forgets that mod
+        engine.Uninstall(gta, false, null, f => f.Owner == "Beta");
+        var alone = engine.LoadManifest(gta)!;
+        Check(alone.Packages.Count == 1 && alone.LatestPackage!.Name == "Alpha" && alone.Files.Count == 2 && !File.Exists(pack("patchday5ng").Replace("dlc.rpf", "dlc1.rpf")),
+            "a mod without files left is forgotten");
+
+        // installing the same mod again does not add a second layer
+        engine.Install(engine.Analyze(alpha, gta), gta, new InstalledPackage { Name = "Alpha" }, null, CancellationToken.None);
+        Check(engine.LoadManifest(gta)!.Packages.Count == 1 && Read(pack("mpairraces")) == "ALPHA-RACES", "re-installing a mod keeps a single entry for it");
+
+        engine.Uninstall(gta, restoreChangedFiles: true, null);
+        // the pack a "game update" replaced above is the new original, not the stale one saved at install time
+        Check(Read(update) == "ORIGINAL-UPDATE" && Read(pack("mpxmas")).StartsWith("overwritten by a game update") && Read(weapons) == "ORIGINAL-WEAPONS" &&
+              !Directory.Exists(Path.Combine(gta, "update", "x64", "dlcpacks", "mpairraces")) && engine.LoadManifest(gta) == null, "everything is removed and the originals are back");
+
+        // a manifest written by an older version has no owners
+        engine.Install(engine.Analyze(alpha, gta), gta, new InstalledPackage { Name = "Alpha" }, null, CancellationToken.None);
+        var manifestPath = Path.Combine(ModInstallService.GetStateFolder(gta), "manifest.json");
+        File.WriteAllText(manifestPath, System.Text.RegularExpressions.Regex.Replace(File.ReadAllText(manifestPath), "\"Owner\": \"Alpha\"", "\"Owner\": null"));
+        var legacy = engine.LoadManifest(gta)!;
+        Check(legacy.Files.All(f => f.Owner == null && legacy.OwnerOf(f) == "Alpha"), "files of an old manifest belong to the installed mod");
+        Check(engine.FilterForRepair(engine.Analyze(alpha, gta), gta, "Alpha").Files.Count == 0 && engine.FindDamagedOwner(gta) == null, "an old manifest still works with repair");
+
+        // another mod on top of it: the old files stay with the old mod
+        engine.Install(ModParts.Filter(engine.Analyze(beta, gta), new[] { ModParts.Gunpack }), gta, new InstalledPackage { Name = "Beta" }, null, CancellationToken.None);
+        var adopted = engine.LoadManifest(gta)!;
+        Check(adopted.Packages.Count == 2 && adopted.Files.All(f => f.Owner != null) && adopted.DisplayName == "Alpha + Beta" &&
+              adopted.Files.Where(f => ModParts.Classify(f.Path) != ModParts.Gunpack).All(f => f.Owner == "Alpha") &&
+              adopted.Files.Single(f => f.Path.EndsWith("mpairraces\\dlc.rpf")).Owner == "Alpha" &&
+              adopted.Files.Single(f => f.Path.EndsWith("mpxmas\\dlc.rpf")).Owner == "Beta", "files of an old manifest stay with their mod when another one is installed on top");
+        File.WriteAllText(update, "a game update, longer than the mod file");
+        Check(engine.FindDamagedOwner(gta) == "Alpha" && engine.FilterForRepair(engine.Analyze(alpha, gta), gta, "Alpha").Files.Count == 1, "and it is still repaired from its own archive");
+
+        // a mod installed over a file the game has updated: that file is the original worth keeping
+        engine.Install(engine.Analyze(alpha, gta), gta, new InstalledPackage { Name = "Alpha" }, null, CancellationToken.None);
+        engine.Uninstall(gta, false, null);
+        Check(Read(update).StartsWith("a game update"), "installing over a game-updated file keeps the updated original");
+        engine.Install(engine.Analyze(alpha, gta), gta, new InstalledPackage { Name = "Alpha" }, null, CancellationToken.None);
+        engine.Uninstall(gta, false, null);
+    }
+
+    // ------------------------------------------------------------------
     Section("Download queue");
     {
         var folder = Path.Combine(work, "queue-library");
@@ -670,6 +799,8 @@ try
         Check(!overlapped && string.Join(" ", order) == "q1.zip missing.zip page q2.zip", $"downloads run one at a time, in order ({string.Join(" ", order)})");
         Check(library.Entries.Count == 2 && library.Find("https://example.com/q1.zip")?.Version == "1.0" && library.Find("https://example.com/q2.zip") != null,
             "finished archives are in the library");
+        Check(string.Join(",", library.Find("https://example.com/q1.zip")!.Contents ?? new()) == "redux" &&
+              string.Join(",", new LibraryService(folder).Find("https://example.com/q1.zip")!.Contents ?? new()) == "redux", "the library remembers what is inside an archive");
         Check(queue.Items.Single(i => i.Name == "Q1").State == QueueState.Done && queue.Items.Single(i => i.Name == "Broken").State == QueueState.Failed,
             "a failed download does not stop the queue");
         Check(skipped.State == QueueState.Failed && library.Find("https://example.com/page") == null, "a file that is not an archive is not kept");

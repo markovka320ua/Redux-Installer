@@ -16,6 +16,16 @@ namespace ReduxInstaller.Views
         private IReadOnlyList<ReduxModItem> _shown = Array.Empty<ReduxModItem>();
         private string _search = "";
         private string? _author;
+        private ContentFilter _content = ContentFilter.Any;
+
+        private enum ContentFilter
+        {
+            Any,
+            ReduxWithGunpack,
+            ReduxOnly,
+            GunpackOnly,
+            SoundsOnly
+        }
         private ReduxModItem? _detail;
         private InstallTab _tab;
         private bool _operationShown;
@@ -141,6 +151,8 @@ namespace ReduxInstaller.Views
                 var service = ReduxCatalogService.Instance;
                 _mods = await service.GetModsAsync(force);
 
+                UpdateContentLabels();
+                BuildContentChips();
                 BuildAuthorChips();
                 ApplyFilter();
                 MarkInstalled();
@@ -183,6 +195,16 @@ namespace ReduxInstaller.Views
                 query = query.Where(m => string.Equals(m.Author?.Trim(), _author, StringComparison.OrdinalIgnoreCase));
             }
 
+            // Entries whose contents are unknown only show up without a content filter.
+            query = _content switch
+            {
+                ContentFilter.ReduxWithGunpack => query.Where(m => m.HasTag(ModParts.TagRedux) && m.HasTag(ModParts.TagGunpack)),
+                ContentFilter.ReduxOnly => query.Where(m => m.HasTag(ModParts.TagRedux) && !m.HasTag(ModParts.TagGunpack)),
+                ContentFilter.GunpackOnly => query.Where(m => m.HasTag(ModParts.TagGunpack) && !m.HasTag(ModParts.TagRedux)),
+                ContentFilter.SoundsOnly => query.Where(IsSoundPack),
+                _ => query
+            };
+
             var words = _search.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             if (words.Length > 0)
             {
@@ -209,6 +231,79 @@ namespace ReduxInstaller.Views
             CatalogList.ItemsSource = _shown;
             CatalogNoResults.Visibility = Vis(_mods.Count > 0 && _shown.Count == 0);
             UpdateColumns();
+        }
+
+        /// <summary>"Redux · Gun pack · Sounds" under every catalog entry whose contents are known.</summary>
+        private void UpdateContentLabels()
+        {
+            foreach (var mod in _mods)
+            {
+                mod.ContentsLabel = DescribeContents(mod.Contents);
+
+                // Not a full Redux: say on the cover what it is.
+                mod.KindLabel = !mod.HasContents || mod.HasTag(ModParts.TagRedux) ? ""
+                    : mod.HasTag(ModParts.TagGunpack) ? L.T("Tag_gunpack")
+                    : IsSoundPack(mod) ? L.T("Tag_sounds")
+                    : "";
+            }
+        }
+
+        private static bool IsSoundPack(ReduxModItem mod)
+            => mod.HasTag(ModParts.TagSounds) && !mod.HasTag(ModParts.TagRedux) && !mod.HasTag(ModParts.TagGunpack);
+
+        private static string DescribeContents(IEnumerable<string>? tags)
+        {
+            if (tags == null) return "";
+            var known = new[] { ModParts.TagRedux, ModParts.TagGunpack, ModParts.TagSounds };
+            return string.Join("  ·  ", known.Where(k => tags.Contains(k, StringComparer.OrdinalIgnoreCase)).Select(k => L.T("Tag_" + k)));
+        }
+
+        private void BuildContentChips()
+        {
+            var known = _mods.Any(m => m.HasContents);
+            if (!known) _content = ContentFilter.Any;
+
+            ContentChips.Children.Clear();
+            ContentChips.Visibility = Vis(known && _mods.Count > 1);
+            if (!known) return;
+
+            AddContentChip("ContentAny", ContentFilter.Any);
+            AddContentChip("ContentReduxGunpack", ContentFilter.ReduxWithGunpack);
+            AddContentChip("ContentReduxOnly", ContentFilter.ReduxOnly);
+            if (_mods.Any(m => m.HasTag(ModParts.TagGunpack) && !m.HasTag(ModParts.TagRedux)) || _content == ContentFilter.GunpackOnly)
+            {
+                AddContentChip("ContentGunpackOnly", ContentFilter.GunpackOnly);
+            }
+
+            if (_mods.Any(IsSoundPack) || _content == ContentFilter.SoundsOnly) AddContentChip("ContentSoundsOnly", ContentFilter.SoundsOnly);
+        }
+
+        private void AddContentChip(string textKey, ContentFilter filter)
+        {
+            var chip = new RadioButton
+            {
+                Style = Ui.Res<Style>("SegmentItem"),
+                GroupName = "CatalogContent",
+                Content = L.T(textKey),
+                Height = 32,
+                FontSize = 12.5,
+                Padding = new Thickness(13, 0, 13, 0),
+                Margin = new Thickness(0, 0, 6, 6),
+                IsChecked = _content == filter
+            };
+            chip.Click += (_, _) =>
+            {
+                _content = filter;
+                ApplyFilter();
+            };
+            ContentChips.Children.Add(chip);
+        }
+
+        internal void FilterContentForTest(int filter)
+        {
+            _content = (ContentFilter)filter;
+            BuildContentChips();
+            ApplyFilter();
         }
 
         private void BuildAuthorChips()
@@ -269,6 +364,8 @@ namespace ReduxInstaller.Views
         private void ResetFilters_Click(object sender, RoutedEventArgs e)
         {
             _author = null;
+            _content = ContentFilter.Any;
+            BuildContentChips();
             SortDefault.IsChecked = true;
             SearchBox.Clear(); // re-filters through Search_Changed
             BuildAuthorChips();
@@ -291,11 +388,10 @@ namespace ReduxInstaller.Views
 
         private void MarkInstalled()
         {
-            var installed = AppState.Instance.Manifest?.LatestPackage?.Name;
-            foreach (var mod in _mods)
-            {
-                mod.IsInstalled = installed != null && string.Equals(installed, mod.Title, StringComparison.OrdinalIgnoreCase);
-            }
+            // Several mods can be installed at once (Redux from one, gun pack from another).
+            var installed = new HashSet<string>(
+                AppState.Instance.Manifest?.Packages.Select(p => p.Name) ?? Enumerable.Empty<string>(), StringComparer.OrdinalIgnoreCase);
+            foreach (var mod in _mods) mod.IsInstalled = installed.Contains(mod.Title);
         }
 
         private async void Refresh_Click(object sender, RoutedEventArgs e) => await LoadCatalogAsync(true);
@@ -341,6 +437,7 @@ namespace ReduxInstaller.Views
             AddChip("IconHeart", mod.Author);
             AddChip("IconDisk", mod.Size);
             AddChip("IconHistory", mod.Date);
+            AddChip("IconTune", mod.ContentsLabel);
 
             DetailLayer.Visibility = Visibility.Visible;
             Motion.FadeIn(DetailLayer, 160);
@@ -400,6 +497,9 @@ namespace ReduxInstaller.Views
         private void OnLibraryChanged(object? sender, EventArgs e) => Dispatcher.Invoke(() =>
         {
             ReduxCatalogService.Instance.RefreshDownloadedFlags();
+            UpdateContentLabels();
+            BuildContentChips();
+            if (_content != ContentFilter.Any) ApplyFilter(); // an archive that was just read may now match
             if (_tab == InstallTab.Library) RenderLibrary();
         });
 
@@ -441,7 +541,12 @@ namespace ReduxInstaller.Views
             texts.Children.Add(new TextBlock { Text = title, Style = Ui.Res<Style>("H3"), TextTrimming = TextTrimming.CharacterEllipsis });
             texts.Children.Add(new TextBlock
             {
-                Text = $"{Fmt.Bytes(entry.Size)}  ·  {L.F("LibraryAddedOn", entry.AddedUtc.ToLocalTime().ToString("d"))}",
+                Text = string.Join("  ·  ", new[]
+                {
+                    Fmt.Bytes(entry.Size),
+                    L.F("LibraryAddedOn", entry.AddedUtc.ToLocalTime().ToString("d")),
+                    DescribeContents(entry.Contents)
+                }.Where(t => t.Length > 0)),
                 Style = Ui.Res<Style>("Caption"),
                 Margin = new Thickness(0, 2, 0, 0)
             });

@@ -75,10 +75,13 @@ namespace ReduxInstaller.Views
 
                 case HeroMode.Installed:
                     SetChip("SuccessBrush", L.T("HeroInstalledChip"));
-                    HeroTitle.Text = package?.Name ?? "Redux";
+                    // Parts from several mods (Redux from one, GunPack from another): all of them are named,
+                    // and there is no single version to show.
+                    var mixed = (state.Manifest?.PackageNames.Count ?? 0) > 1;
+                    HeroTitle.Text = state.Manifest?.DisplayName ?? "Redux";
                     var installedOn = (package?.InstalledAtUtc ?? DateTime.UtcNow).ToLocalTime().ToString("d");
                     var fileCount = state.Manifest?.Files.Count ?? 0;
-                    HeroText.Text = string.IsNullOrWhiteSpace(package?.Version)
+                    HeroText.Text = mixed || string.IsNullOrWhiteSpace(package?.Version)
                         ? L.F("HeroInstalledTextNoVersion", installedOn, fileCount)
                         : L.F("HeroInstalledText", package!.Version, installedOn, fileCount);
                     SetButton(HeroPrimary, "IconPlay", L.T("ActionPlay"));
@@ -115,8 +118,8 @@ namespace ReduxInstaller.Views
 
             if (state.IsReduxInstalled)
             {
-                TileReduxValue.Text = package?.Name ?? "Redux";
-                TileReduxSub.Text = string.IsNullOrWhiteSpace(package?.Version)
+                TileReduxValue.Text = state.Manifest?.DisplayName ?? "Redux";
+                TileReduxSub.Text = state.Manifest!.PackageNames.Count > 1 || string.IsNullOrWhiteSpace(package?.Version)
                     ? L.F("FilesCount", state.Manifest!.Files.Count)
                     : $"{package!.Version} · {L.F("FilesCount", state.Manifest!.Files.Count)}";
                 TileBackupValue.Text = L.F("TileBackupCount", state.Manifest.ReplacedCount);

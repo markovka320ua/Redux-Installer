@@ -26,6 +26,13 @@ namespace ReduxInstaller.Services
         private const string CatalogUrl = "https://raw.githubusercontent.com/markovka320ua/Redux-Installer/main/redux_mods.json";
         private const string EmbeddedCatalog = "ReduxInstaller.redux_mods.json";
 
+#if DEBUG
+        /// <summary>Debug builds: REDUX_INSTALLER_CATALOG_URL points the app at a catalog that is not published yet.</summary>
+        private static string CatalogAddress => Environment.GetEnvironmentVariable("REDUX_INSTALLER_CATALOG_URL") is { Length: > 0 } custom ? custom : CatalogUrl;
+#else
+        private static string CatalogAddress => CatalogUrl;
+#endif
+
         private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
         private readonly HttpClient _http;
@@ -50,7 +57,7 @@ namespace ReduxInstaller.Services
 
             try
             {
-                var url = $"{CatalogUrl}?t={DateTimeOffset.UtcNow.ToUnixTimeSeconds()}";
+                var url = $"{CatalogAddress}?t={DateTimeOffset.UtcNow.ToUnixTimeSeconds()}";
                 var json = await _http.GetStringAsync(url);
                 var mods = Parse(json);
                 if (mods.Count > 0)
@@ -105,8 +112,7 @@ namespace ReduxInstaller.Services
                     foreach (var mod in mods) mod.IsNew = !seen.Contains(mod.Key);
                 }
 
-                var library = LibraryService.Instance;
-                foreach (var mod in mods) mod.IsDownloaded = library.Find(mod.DownloadUrl) != null;
+                ApplyLibrary(mods);
 
                 SetUnseen(mods.Any(m => m.IsNew));
             }
@@ -137,10 +143,18 @@ namespace ReduxInstaller.Services
             SetUnseen(false);
         }
 
-        public void RefreshDownloadedFlags()
+        public void RefreshDownloadedFlags() => ApplyLibrary(_mods);
+
+        /// <summary>Marks what is already downloaded; an archive that was read locally also tells what is inside.</summary>
+        private static void ApplyLibrary(IEnumerable<ReduxModItem> mods)
         {
             var library = LibraryService.Instance;
-            foreach (var mod in _mods) mod.IsDownloaded = library.Find(mod.DownloadUrl) != null;
+            foreach (var mod in mods)
+            {
+                var entry = library.Find(mod.DownloadUrl);
+                mod.IsDownloaded = entry != null;
+                if (!mod.HasContents && entry?.Contents is { Count: > 0 } contents) mod.Contents = contents.ToList();
+            }
         }
 
         private void SetUnseen(bool value)

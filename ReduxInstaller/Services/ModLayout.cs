@@ -22,6 +22,9 @@ namespace ReduxInstaller.Services
 
         private static readonly Regex PackedRpf = new(@"^x64[a-z]\.rpf$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+        /// <summary>dlc.rpf, dlc1.rpf… – the archive of a DLC pack ("update\x64\dlcpacks\&lt;pack&gt;\dlc.rpf").</summary>
+        private static readonly Regex DlcArchive = new(@"^dlc\d*\.rpf$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
         private static readonly HashSet<string> JunkNames = new(StringComparer.OrdinalIgnoreCase)
         {
             ".ds_store", "thumbs.db", "desktop.ini"
@@ -47,6 +50,12 @@ namespace ReduxInstaller.Services
         {
             /// <summary>Best root prefix ("" or "folder/sub"), without a trailing slash.</summary>
             public string Prefix { get; init; } = "";
+
+            /// <summary>
+            /// Where the root goes inside the game folder ("" = the game folder itself). Set for archives packed
+            /// without the full path, e.g. a gun pack that is just "mpairraces/dlc.rpf" → "update\x64\dlcpacks".
+            /// </summary>
+            public string Target { get; init; } = "";
 
             /// <summary>True when the archive contains recognizable GTA V folders/files.</summary>
             public bool LooksLikeGtaMod { get; init; }
@@ -86,7 +95,8 @@ namespace ReduxInstaller.Services
 
             if (scored.Count == 0)
             {
-                return new RootDetection { Prefix = SingleTopFolder(paths), LooksLikeGtaMod = false };
+                return DetectShorthand(paths, children)
+                       ?? new RootDetection { Prefix = SingleTopFolder(paths), LooksLikeGtaMod = false };
             }
 
             var bestScore = scored.Max(x => x.Score);
@@ -106,9 +116,59 @@ namespace ReduxInstaller.Services
         }
 
         /// <summary>
+        /// Gun packs and sound packs are often packed without the path from the game folder:
+        /// "dlcpacks/…", bare pack folders ("mpairraces/dlc.rpf"), "audio/sfx/…" or just "sfx/…".
+        /// </summary>
+        private static RootDetection? DetectShorthand(List<string> paths, Dictionary<string, HashSet<string>> children)
+        {
+            string? Shallowest(IEnumerable<string> prefixes) => prefixes
+                .OrderBy(Depth).ThenBy(p => p, StringComparer.OrdinalIgnoreCase)
+                .Cast<string?>().FirstOrDefault();
+
+            // The folder has to hold game archives (*.rpf): an album with an "audio" folder is not a sound pack.
+            bool HoldsArchives(string folder) => paths.Any(p =>
+                p.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase) && p.EndsWith(".rpf", StringComparison.OrdinalIgnoreCase));
+
+            string? WithChild(string name) => Shallowest(children
+                .Where(kv => kv.Value.Contains(name) && HoldsArchives(kv.Key.Length == 0 ? name : kv.Key + "/" + name))
+                .Select(kv => kv.Key));
+
+            if (WithChild("dlcpacks") is { } aboveDlcPacks)
+            {
+                return new RootDetection { Prefix = aboveDlcPacks, Target = "update\\x64", LooksLikeGtaMod = true };
+            }
+
+            // <root>/<pack>/dlc.rpf
+            var packRoots = new List<string>();
+            foreach (var path in paths)
+            {
+                var segments = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+                if (segments.Length >= 2 && DlcArchive.IsMatch(segments[^1])) packRoots.Add(string.Join('/', segments[..^2]));
+            }
+
+            if (Shallowest(packRoots) is { } abovePacks)
+            {
+                return new RootDetection { Prefix = abovePacks, Target = "update\\x64\\dlcpacks", LooksLikeGtaMod = true };
+            }
+
+            if (WithChild("audio") is { } aboveAudio)
+            {
+                return new RootDetection { Prefix = aboveAudio, Target = "x64", LooksLikeGtaMod = true };
+            }
+
+            if (WithChild("sfx") is { } aboveSfx)
+            {
+                return new RootDetection { Prefix = aboveSfx, Target = "x64\\audio", LooksLikeGtaMod = true };
+            }
+
+            return null;
+        }
+
+        /// <summary>
         /// Maps an archive entry to a path relative to the GTA V folder, or null when the entry must be skipped.
         /// </summary>
-        public static string? MapToRelativePath(string entryPath, string rootPrefix, out bool wasProtected)
+        /// <param name="target">Folder inside the game folder the root goes to (<see cref="RootDetection.Target"/>).</param>
+        public static string? MapToRelativePath(string entryPath, string rootPrefix, out bool wasProtected, string target = "")
         {
             wasProtected = false;
             if (IsJunk(entryPath)) return null;
@@ -156,7 +216,16 @@ namespace ReduxInstaller.Services
                 }
             }
 
-            return string.Join('\\', segments);
+            var relative = string.Join('\\', segments);
+            if (target.Length == 0) return relative;
+
+            // A shorthand archive can hold a gun pack and sounds side by side: each known folder has its own place.
+            var place = segments.Length == 1 ? target
+                : string.Equals(segments[0], "dlcpacks", StringComparison.OrdinalIgnoreCase) ? "update\\x64"
+                : string.Equals(segments[0], "audio", StringComparison.OrdinalIgnoreCase) ? "x64"
+                : string.Equals(segments[0], "sfx", StringComparison.OrdinalIgnoreCase) ? "x64\\audio"
+                : target;
+            return place + "\\" + relative;
         }
 
         private static int Score(HashSet<string> names)

@@ -63,10 +63,11 @@ namespace ReduxInstaller.Views
             if (manifest != null)
             {
                 var package = manifest.LatestPackage;
-                PackageName.Text = package?.Name ?? "Redux";
+                var mixed = manifest.PackageNames.Count > 1;
+                PackageName.Text = manifest.DisplayName;
 
                 var meta = new List<string>();
-                if (!string.IsNullOrWhiteSpace(package?.Version)) meta.Add(package!.Version!);
+                if (!mixed && !string.IsNullOrWhiteSpace(package?.Version)) meta.Add(package!.Version!);
                 if (package != null) meta.Add(L.F("ManageInstalledOn", package.InstalledAtUtc.ToLocalTime().ToString("g")));
                 if (state.IsGameFound) meta.Add(state.PlatformName);
                 PackageMeta.Text = string.Join("  ·  ", meta);
@@ -77,7 +78,18 @@ namespace ReduxInstaller.Views
                 StatBackup.Text = Fmt.Bytes(state.BackupBytes);
 
                 var parts = ModParts.PartsOf(manifest.Files.Select(f => f.Path));
-                PartsText.Text = L.F("PartsCardText", string.Join(", ", parts.Select(id => L.T("Part_" + id))));
+                if (mixed)
+                {
+                    // Mixed install: say which mod every part comes from.
+                    PartsText.Text = string.Join("  ·  ", manifest.Files
+                        .GroupBy(manifest.OwnerOf, StringComparer.OrdinalIgnoreCase)
+                        .Where(g => g.Key.Length > 0)
+                        .Select(g => L.F("PartsCardOwner", g.Key, string.Join(", ", ModParts.PartsOf(g.Select(f => f.Path)).Select(id => L.T("Part_" + id))))));
+                }
+                else
+                {
+                    PartsText.Text = L.F("PartsCardText", string.Join(", ", parts.Select(id => L.T("Part_" + id))));
+                }
 
                 RenderHealth(state.Health);
                 RenderLayers(manifest);
@@ -128,11 +140,18 @@ namespace ReduxInstaller.Views
             LayersList.Children.Clear();
             if (manifest.Packages.Count <= 1) return;
 
+            // With owners on record the row shows what the mod has in the game now: another mod
+            // may have replaced some of its parts since it was installed.
+            var tracked = manifest.Files.All(f => f.Owner != null);
+
             for (var i = manifest.Packages.Count - 1; i >= 0; i--)
             {
                 var package = manifest.Packages[i];
                 var title = string.IsNullOrWhiteSpace(package.Version) ? package.Name : $"{package.Name}  ·  {package.Version}";
-                var sub = $"{package.InstalledAtUtc.ToLocalTime():g}  ·  {L.F("FilesCount", package.FileCount)}  ·  {Fmt.Bytes(package.TotalBytes)}";
+                var own = manifest.Files.Where(f => string.Equals(f.Owner, package.Name, StringComparison.OrdinalIgnoreCase)).ToList();
+                var files = tracked ? own.Count : package.FileCount;
+                var bytes = tracked ? own.Sum(f => f.Size) : package.TotalBytes;
+                var sub = $"{package.InstalledAtUtc.ToLocalTime():g}  ·  {L.F("FilesCount", files)}  ·  {Fmt.Bytes(bytes)}";
                 LayersList.Children.Add(CreateRow("IconLayers", "AccentTextBrush", "AccentSoftBrush", title, sub));
             }
         }

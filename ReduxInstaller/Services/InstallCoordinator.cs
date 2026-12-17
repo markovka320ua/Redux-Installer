@@ -188,6 +188,25 @@ namespace ReduxInstaller.Services
                 return;
             }
 
+            if (changeParts)
+            {
+                // Parts taken from several mods (Redux from one, gun pack from another): which one to change?
+                var candidates = Enumerable.Reverse(manifest.Packages).ToList();
+                if (candidates.Count > 1)
+                {
+                    var index = await NotificationService.Instance.ChooseAsync(
+                        L.T("ChoosePackageTitle"), L.T("ChoosePackageMessage"), candidates.Select(p => p.Name).ToList());
+                    if (index < 0) return;
+                    package = candidates[index];
+                }
+            }
+            else
+            {
+                // Repair the mod whose files are actually damaged.
+                var owner = await Task.Run(() => ModInstallService.Instance.FindDamagedOwner(gtaPath));
+                package = manifest.Packages.LastOrDefault(p => string.Equals(p.Name, owner, StringComparison.OrdinalIgnoreCase)) ?? package;
+            }
+
             var request = new InstallRequest
             {
                 Name = package.Name,
@@ -284,23 +303,13 @@ namespace ReduxInstaller.Services
 
             if (!await EnsureGameClosedAndWritableAsync(gtaPath!)) return;
 
-            // Something is installed already: replace it cleanly or put the new mod on top?
-            var replaceExisting = false;
-            var existing = ModInstallService.Instance.LoadManifest(gtaPath);
-            if (existing != null && !repair && !changeParts)
-            {
-                var choice = await NotificationService.Instance.AskAsync(new DialogRequest
-                {
-                    Type = NotificationType.Info,
-                    Title = L.T("ReplaceTitle"),
-                    Message = L.F("ReplaceMessage", existing.LatestPackage?.Name ?? "Redux", name),
-                    PrimaryText = L.T("ReplaceClean"),
-                    SecondaryText = L.T("ReplaceOnTop")
-                });
+            // The package name is what ties files to their mod: two different mods must not share one.
+            if (!repair && !changeParts) name = UniquePackageName(name, source, gtaPath!);
 
-                if (choice == DialogChoice.Dismissed) return;
-                replaceExisting = choice == DialogChoice.Primary;
-            }
+            // Whether the mod that is installed now is removed first is decided later, once it is
+            // known which parts of the new archive the user wants.
+            var replaceExisting = false;
+            var addToExisting = false;
 
             if (IsBusy) return;
 
@@ -309,6 +318,8 @@ namespace ReduxInstaller.Services
             var token = _cts.Token;
             string? downloadedFile = null;
             string? downloadFolder = null;
+            string? archiveFormat = null;          // set once the archive has been read successfully
+            List<string>? archiveContents = null;
 
             ModName = name;
             Percent = 0;
@@ -390,6 +401,9 @@ namespace ReduxInstaller.Services
                     throw new InstallException(InstallError.NothingToInstall, "No installable files");
                 }
 
+                archiveContents = ModParts.Tags(plan.Files.Select(f => f.RelativePath));
+                var contents = archiveContents;
+
                 async Task KeepArchiveAsync(string format)
                 {
                     // Keep the downloaded archive: re-installing or repairing will not need the internet.
@@ -399,7 +413,7 @@ namespace ReduxInstaller.Services
                     StatusText = L.T("StageSavingArchive");
                     DetailText = "";
                     var keep = downloadedFile;
-                    await Task.Run(() => library.Add(keep, name, version, request.Url, format), CancellationToken.None);
+                    await Task.Run(() => library.Add(keep, name, version, request.Url, format, contents), CancellationToken.None);
                 }
 
                 if (changeParts)
@@ -415,6 +429,9 @@ namespace ReduxInstaller.Services
                     if (!proceed) throw new OperationCanceledException();
                 }
 
+                // From here on a cancelled install still keeps the archive (an archive rejected above is not kept).
+                archiveFormat = plan.Format;
+
                 // Several kinds of content (sounds, ReShade, scripts…): let the user leave some of it out.
                 List<string>? keptParts = null;
                 var parts = repair ? new List<ModPart>() : ModParts.Describe(plan);
@@ -424,7 +441,8 @@ namespace ReduxInstaller.Services
                     {
                         Title = L.T(p.TitleKey),
                         Detail = L.T(p.TextKey),
-                        Note = $"{L.F("PartsFiles", p.FileCount)} · {Fmt.Bytes(p.Bytes)}"
+                        Icon = p.IconKey,
+                        Note = Fmt.Bytes(p.Bytes)
                     }).ToList();
 
                     var confirmed = await NotificationService.Instance.ChooseManyAsync(
@@ -439,6 +457,43 @@ namespace ReduxInstaller.Services
                     }
                 }
 
+                // Something is installed already. The parts being installed now always replace the same parts of
+                // the old mod; what is left to decide is the rest of it (e.g. its Redux when only a gun pack is added).
+                var existing = repair ? null : ModInstallService.Instance.LoadManifest(gtaPath);
+                if (existing != null)
+                {
+                    var selected = ModParts.PartsThatCount(plan.Files.Select(f => f.RelativePath));
+                    var uncovered = existing.Files.Where(f => !selected.Contains(ModParts.Classify(f.Path))).ToList();
+                    if (uncovered.Count == 0)
+                    {
+                        replaceExisting = true;
+                    }
+                    else
+                    {
+                        var owners = string.Join(", ", uncovered.Select(existing.OwnerOf).Where(o => o.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase));
+                        var keptIds = ModParts.PartsOf(uncovered.Select(f => f.Path));
+                        var kept = string.Join(", ", keptIds.Select(id => L.T("Part_" + id)));
+
+                        // Keeping is the likely wish when the new mod has no Redux of its own (a gun pack, sounds…)
+                        // and when the user has just switched off a part the game already has ("this Redux, but
+                        // with the GunPack that is there").
+                        var keepByDefault = !selected.Contains(ModParts.Core) ||
+                                            parts.Any(p => !selected.Contains(p.Id) && keptIds.Contains(p.Id));
+                        var choice = await NotificationService.Instance.AskAsync(new DialogRequest
+                        {
+                            Type = NotificationType.Info,
+                            Title = L.T("KeepOldTitle"),
+                            Message = L.F("KeepOldMessage", owners.Length > 0 ? owners : "Redux", kept, name),
+                            PrimaryText = L.T(keepByDefault ? "KeepOldKeep" : "KeepOldRemove"),
+                            SecondaryText = L.T(keepByDefault ? "KeepOldRemove" : "KeepOldKeep")
+                        });
+
+                        if (choice == DialogChoice.Dismissed) throw new OperationCanceledException();
+                        addToExisting = (choice == DialogChoice.Primary) == keepByDefault;
+                        replaceExisting = !addToExisting;
+                    }
+                }
+
                 var free = _gta.GetAvailableDiskSpace(gtaPath!);
                 if (free > 0 && free < plan.TotalBytes + DiskSpaceMargin)
                 {
@@ -448,7 +503,7 @@ namespace ReduxInstaller.Services
 
                 if (repair)
                 {
-                    plan = await Task.Run(() => ModInstallService.Instance.FilterForRepair(plan, gtaPath!), token);
+                    plan = await Task.Run(() => ModInstallService.Instance.FilterForRepair(plan, gtaPath!, name), token);
                     if (plan.Files.Count == 0)
                     {
                         Fail(L.T("RepairNothingTitle"), L.T("RepairNothingMessage"));
@@ -481,6 +536,12 @@ namespace ReduxInstaller.Services
                     () => ModInstallService.Instance.Install(plan, gtaPath!, package, installProgress, token, repair),
                     CancellationToken.None);
 
+                if (addToExisting)
+                {
+                    // The new parts are in place: take out what the old mod had in those same parts.
+                    manifest = await Task.Run(() => RemoveLeftovers(gtaPath!, plan), CancellationToken.None) ?? manifest;
+                }
+
                 await KeepArchiveAsync(plan.Format);
 
                 HistoryService.Instance.Add(new HistoryEntry
@@ -504,6 +565,16 @@ namespace ReduxInstaller.Services
             }
             catch (OperationCanceledException)
             {
+                // The download itself went fine: keep the archive, so the next try does not start from zero.
+                if (archiveFormat != null && downloadedFile != null && request.Url != null &&
+                    LibraryService.Instance.IsEnabled && File.Exists(downloadedFile))
+                {
+                    var keep = downloadedFile;
+                    var format = archiveFormat;
+                    var kept = archiveContents;
+                    await Task.Run(() => LibraryService.Instance.Add(keep, name, version, request.Url, format, kept), CancellationToken.None);
+                }
+
                 Stage = OperationStage.Idle;
                 NotificationService.Instance.ShowInfo(L.T("InstallCancelledTitle"), L.T("InstallCancelledMessage"));
                 await AppState.Instance.RefreshAsync();
@@ -536,6 +607,35 @@ namespace ReduxInstaller.Services
                            ?? throw new InstallException(InstallError.NotInstalled, "Nothing is installed");
 
             var parts = ModParts.Describe(plan);
+            if (parts.Count <= 1 && manifest.PackageNames.Count > 1)
+            {
+                // A gun pack or sound pack added next to another mod: nothing to switch, but it can go as a whole.
+                await keepArchiveAsync(plan.Format);
+                var gone = await NotificationService.Instance.ConfirmAsync(
+                    L.F("RemovePackageTitle", name), L.T("RemovePackageMessage"), L.T("KeepOldRemove"));
+                if (!gone) throw new OperationCanceledException();
+
+                Stage = OperationStage.Installing;
+                IsIndeterminate = true;
+                StatusText = L.T("StageRemovingParts");
+                DetailText = "";
+                var taken = await Task.Run(
+                    () => ModInstallService.Instance.Uninstall(
+                        gtaPath, false, null, f => string.Equals(manifest.OwnerOf(f), name, StringComparison.OrdinalIgnoreCase)),
+                    CancellationToken.None);
+                var count = taken.Restored + taken.Removed + taken.KeptChanged;
+
+                HistoryService.Instance.Add(new HistoryEntry { Action = HistoryEntry.PartsChanged, Name = name, Version = version, Files = count });
+                await AppState.Instance.RefreshAsync();
+
+                Percent = 100;
+                IsIndeterminate = false;
+                ResultTitle = L.T("PartsDoneTitle");
+                ResultMessage = L.F("PartsDoneMessage", 0, count);
+                Stage = OperationStage.Completed;
+                return;
+            }
+
             if (parts.Count <= 1)
             {
                 await keepArchiveAsync(plan.Format);
@@ -544,12 +644,14 @@ namespace ReduxInstaller.Services
                 return;
             }
 
-            var installed = new HashSet<string>(ModParts.PartsOf(manifest.Files.Select(f => f.Path)));
+            bool IsOurs(ManifestFile file) => string.Equals(manifest.OwnerOf(file), name, StringComparison.OrdinalIgnoreCase);
+            var installed = new HashSet<string>(ModParts.PartsOf(manifest.Files.Where(IsOurs).Select(f => f.Path)));
             var checks = parts.Select(p => new DialogCheck
             {
                 Title = L.T(p.TitleKey),
                 Detail = L.T(p.TextKey),
-                Note = $"{L.F("PartsFiles", p.FileCount)} · {Fmt.Bytes(p.Bytes)}",
+                Icon = p.IconKey,
+                Note = Fmt.Bytes(p.Bytes),
                 IsChecked = installed.Contains(p.Id)
             }).ToList();
 
@@ -577,6 +679,17 @@ namespace ReduxInstaller.Services
             {
                 var addPlan = ModParts.Filter(plan, toAdd);
 
+                // Another mod has these parts now (its gun pack, its sounds…): they give way, so ask first.
+                var displaced = manifest.Files.Where(f => !IsOurs(f) && toAdd.Contains(ModParts.Classify(f.Path))).ToList();
+                if (displaced.Count > 0)
+                {
+                    var theirs = string.Join(", ", displaced.Select(manifest.OwnerOf).Where(o => o.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase));
+                    var what = string.Join(", ", ModParts.PartsOf(displaced.Select(f => f.Path)).Select(id => L.T("Part_" + id)));
+                    var agreed = await NotificationService.Instance.ConfirmAsync(
+                        L.T("PartsDisplaceTitle"), L.F("PartsDisplaceMessage", name, what, theirs), L.T("PartsApply"));
+                    if (!agreed) throw new OperationCanceledException();
+                }
+
                 var free = _gta.GetAvailableDiskSpace(gtaPath);
                 if (free > 0 && free < addPlan.TotalBytes + DiskSpaceMargin)
                 {
@@ -598,6 +711,9 @@ namespace ReduxInstaller.Services
                     CancellationToken.None);
                 addedFiles = package.FileCount;
                 addedBytes = package.TotalBytes;
+
+                // The same parts of another mod (its gun pack, its sounds…) give way to the ones just added.
+                await Task.Run(() => RemoveLeftovers(gtaPath, addPlan), CancellationToken.None);
             }
 
             var removedFiles = 0;
@@ -609,7 +725,8 @@ namespace ReduxInstaller.Services
                 DetailText = "";
 
                 var result = await Task.Run(
-                    () => ModInstallService.Instance.Uninstall(gtaPath, false, null, f => toRemove.Contains(ModParts.Classify(f.Path))),
+                    () => ModInstallService.Instance.Uninstall(
+                        gtaPath, false, null, f => IsOurs(f) && toRemove.Contains(ModParts.Classify(f.Path))),
                     CancellationToken.None);
                 removedFiles = result.Restored + result.Removed + result.KeptChanged;
             }
@@ -632,6 +749,43 @@ namespace ReduxInstaller.Services
             ResultTitle = L.T("PartsDoneTitle");
             ResultMessage = L.F("PartsDoneMessage", addedFiles, removedFiles);
             Stage = OperationStage.Completed;
+        }
+
+        /// <summary>
+        /// After parts were installed next to another mod: removes the files that mod had in those same parts
+        /// and that the new archive did not overwrite, so two gun packs (or two Redux builds) never get mixed.
+        /// </summary>
+        private static InstallManifest? RemoveLeftovers(string gtaPath, InstallPlan installed)
+        {
+            var incoming = new HashSet<string>(installed.Files.Select(f => f.RelativePath), StringComparer.OrdinalIgnoreCase);
+            var parts = new HashSet<string>(ModParts.PartsThatCount(incoming));
+
+            ModInstallService.Instance.Uninstall(
+                gtaPath, false, null, f => parts.Contains(ModParts.Classify(f.Path)) && !incoming.Contains(f.Path));
+            return ModInstallService.Instance.LoadManifest(gtaPath);
+        }
+
+        /// <summary>
+        /// A name no other installed mod has. Two different mods called the same (every install from a pasted
+        /// link, for one) would otherwise merge into a single package; the same mod again keeps its name.
+        /// </summary>
+        private static string UniquePackageName(string name, string source, string gtaPath)
+        {
+            var packages = ModInstallService.Instance.LoadManifest(gtaPath)?.Packages;
+            if (packages == null) return name;
+
+            static bool Same(string? a, string? b) => string.Equals(a ?? "", b ?? "", StringComparison.OrdinalIgnoreCase);
+
+            var again = packages.FirstOrDefault(p => Same(p.Source, source) &&
+                (Same(p.Name, name) || p.Name.StartsWith(name + " (", StringComparison.OrdinalIgnoreCase)));
+            if (again != null) return again.Name;
+            if (!packages.Any(p => Same(p.Name, name))) return name;
+
+            for (var i = 2; ; i++)
+            {
+                var candidate = $"{name} ({i})";
+                if (!packages.Any(p => Same(p.Name, candidate))) return candidate;
+            }
         }
 
         private void OnDownloadProgress(DownloadProgressInfo info)
@@ -810,7 +964,7 @@ namespace ReduxInstaller.Services
                 if (!confirmed) return;
             }
 
-            ModName = manifest.LatestPackage?.Name ?? "Redux";
+            ModName = manifest.DisplayName;
             Percent = 0;
             IsIndeterminate = false;
             DetailText = "";
@@ -831,7 +985,7 @@ namespace ReduxInstaller.Services
                 {
                     Action = HistoryEntry.Removed,
                     Name = ModName,
-                    Version = manifest.LatestPackage?.Version,
+                    Version = manifest.PackageNames.Count == 1 ? manifest.LatestPackage?.Version : null,
                     Files = manifest.Files.Count,
                     Bytes = manifest.TotalBytes
                 });

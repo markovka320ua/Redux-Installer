@@ -209,13 +209,17 @@ namespace ReduxInstaller.Services
 
                 // Opening it proves this really is an archive (and tells us which kind).
                 var file = temp;
-                var format = await Task.Run(() =>
+                var (format, contents) = await Task.Run(() =>
                 {
                     using var archive = ArchiveFile.Open(file);
-                    return archive.Format;
+                    var paths = archive.Entries.Select(e => e.Path).ToList();
+                    var root = ModLayout.DetectRoot(paths);
+                    var relative = paths.Select(p => ModLayout.MapToRelativePath(p, root.Prefix, out _, root.Target)).Where(p => p != null).Select(p => p!);
+                    return (archive.Format, ModParts.Tags(relative));
                 }, token);
 
-                var entry = await Task.Run(() => _library.Add(file, item.Name, item.Version, item.Url, format), CancellationToken.None);
+                var entry = await Task.Run(
+                    () => _library.Add(file, item.Name, item.Version, item.Url, format, contents), CancellationToken.None);
                 if (entry == null) throw new IOException("The archive could not be moved into the library");
 
                 item.IsIndeterminate = false;

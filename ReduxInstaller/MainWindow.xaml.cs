@@ -69,6 +69,7 @@ namespace ReduxInstaller
 
             SourceInitialized += (_, _) => ApplyWindowAttributes();
             StateChanged += (_, _) => OnWindowStateChanged();
+            SizeChanged += (_, _) => FitDialogOptions();
             Loaded += OnLoaded;
             Closing += OnClosing;
             Closed += (_, _) => DisposeTray();
@@ -293,7 +294,7 @@ namespace ReduxInstaller
             {
                 GameTitle.Text = state.Platform == GamePlatform.Unknown ? state.GameName : $"{state.GameName} · {state.PlatformName}";
                 GameSub.Text = state.IsReduxInstalled
-                    ? L.F("SidebarReduxInstalled", state.Manifest?.LatestPackage?.Name ?? "Redux")
+                    ? L.F("SidebarReduxInstalled", state.Manifest?.DisplayName ?? "Redux")
                     : L.T("SidebarReduxNone");
             }
             else
@@ -358,7 +359,7 @@ namespace ReduxInstaller
                 _ => ("IconInfo", "AccentTextBrush", "AccentSoftBrush")
             };
 
-            DialogIcon.Data = Ui.Res<Geometry>(icon);
+            DialogIcon.Data = Ui.Res<Geometry>(request.Icon ?? icon);
             DialogIcon.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, brush);
             DialogIconHost.SetResourceReference(Border.BackgroundProperty, soft);
             DialogTitle.Text = request.Title;
@@ -377,7 +378,7 @@ namespace ReduxInstaller
                     title.Inlines.Add(new System.Windows.Documents.Run(check.Title));
                     if (check.Note.Length > 0)
                     {
-                        title.Inlines.Add(new System.Windows.Documents.Run("   " + check.Note)
+                        title.Inlines.Add(new System.Windows.Documents.Run("\u00A0\u00A0\u00A0" + check.Note)
                         {
                             FontSize = 12,
                             FontWeight = FontWeights.Normal,
@@ -385,36 +386,100 @@ namespace ReduxInstaller
                         });
                     }
                     text.Children.Add(title);
-                    text.Children.Add(new TextBlock { Text = check.Detail, Style = Ui.Res<Style>("Caption"), FontSize = 12.5, Margin = new Thickness(0, 2, 0, 0) });
+                    text.Children.Add(new TextBlock
+                    {
+                        Text = check.Detail, Style = Ui.Res<Style>("Caption"), FontSize = 12.5, Margin = new Thickness(0, 2, 0, 0),
+                        Foreground = Ui.Res<Brush>("TextSecondaryBrush")
+                    });
 
                     var toggle = new CheckBox { Style = Ui.Res<Style>("Toggle"), IsChecked = check.IsChecked, VerticalAlignment = VerticalAlignment.Center };
-                    toggle.Click += (_, _) =>
+
+                    // The icon of the part (graphics, GunPack, sounds…), when the check has one.
+                    Border? tile = null;
+                    if (check.Icon.Length > 0 && Application.Current.TryFindResource(check.Icon) is Geometry glyph)
                     {
-                        check.IsChecked = toggle.IsChecked == true;
+                        var shape = new System.Windows.Shapes.Path
+                        {
+                            Data = glyph, Stretch = Stretch.Uniform, Width = 18, Height = 18,
+                            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+                        };
+                        shape.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "AccentTextBrush");
+                        tile = new Border
+                        {
+                            Width = 40, Height = 40, CornerRadius = new CornerRadius(12),
+                            Margin = new Thickness(0, 0, 13, 0), VerticalAlignment = VerticalAlignment.Center, Child = shape
+                        };
+                        tile.SetResourceReference(Border.BackgroundProperty, "AccentSoftBrush");
+                    }
+
+                    // A switched-off row steps back, so what is going to be installed reads at a glance.
+                    void Reflect(bool animate)
+                    {
+                        Dim(text, check.IsChecked ? 1 : 0.65, animate);
+                        if (tile != null) Dim(tile, check.IsChecked ? 1 : 0.4, animate);
+                    }
+
+                    void Flip(bool on)
+                    {
+                        check.IsChecked = on;
                         DialogPrimary.IsEnabled = checks.Any(c => c.IsChecked);
-                    };
+                        Reflect(animate: true);
+                    }
+
+                    toggle.Click += (_, _) => Flip(toggle.IsChecked == true);
                     System.Windows.Automation.AutomationProperties.SetName(toggle, check.Title);
+                    System.Windows.Automation.AutomationProperties.SetHelpText(toggle, check.Detail);
 
                     var row = new Grid();
+                    row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                     row.ColumnDefinitions.Add(new ColumnDefinition());
                     row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                    if (tile != null) row.Children.Add(tile);
+                    Grid.SetColumn(text, 1);
                     row.Children.Add(text);
-                    Grid.SetColumn(toggle, 1);
+                    Grid.SetColumn(toggle, 2);
                     row.Children.Add(toggle);
 
-                    DialogOptions.Children.Add(new Border
+                    var card = new Border
                     {
                         Background = Ui.Res<Brush>("FillSubtleBrush"),
                         BorderBrush = Ui.Res<Brush>("StrokeBrush"),
                         BorderThickness = new Thickness(1),
                         CornerRadius = new CornerRadius(13),
-                        Padding = new Thickness(15, 11, 13, 11),
+                        Padding = new Thickness(tile != null ? 12 : 15, 11, 13, 11),
                         Margin = new Thickness(0, 0, 0, 8),
+                        Cursor = Cursors.Hand,
                         Child = row
-                    });
+                    };
+
+                    // The whole row works as the switch, not only the small toggle: a press and a release on the
+                    // same row flip it. (The toggle handles its own clicks: they never reach these handlers.)
+                    var pressed = false;
+                    card.MouseEnter += (_, _) => card.Background = Ui.Res<Brush>("FillBrush");
+                    card.MouseLeave += (_, _) =>
+                    {
+                        pressed = false;
+                        card.Background = Ui.Res<Brush>("FillSubtleBrush");
+                    };
+                    card.MouseLeftButtonDown += (_, _) => pressed = true;
+                    card.MouseLeftButtonUp += (_, _) =>
+                    {
+                        if (!pressed || toggle.IsMouseOver) return;
+                        pressed = false;
+                        toggle.IsChecked = toggle.IsChecked != true;
+                        Flip(toggle.IsChecked == true);
+                    };
+
+                    Reflect(animate: false);
+                    DialogOptions.Children.Add(card);
                 }
 
-                DialogOptionsScroll.MaxHeight = 340;
+                if (DialogOptions.Children.Count > 0 && DialogOptions.Children[DialogOptions.Children.Count - 1] is Border lastRow)
+                {
+                    lastRow.Margin = new Thickness(0);
+                }
+
+                FitDialogOptions();
                 DialogOptionsScroll.Visibility = Visibility.Visible;
                 DialogPrimary.Visibility = Visibility.Visible;
                 DialogPrimary.Content = request.PrimaryText;
@@ -466,6 +531,28 @@ namespace ReduxInstaller
             Motion.FadeIn(DialogLayer, 160);
             Motion.PopIn(DialogCard);
             DialogPrimary.Focus();
+        }
+
+        /// <summary>
+        /// The list of switches is as tall as the window allows: all six parts fit in a window of the default
+        /// size, a smaller window scrolls. Called again when the window is resized with the dialog open.
+        /// </summary>
+        private void FitDialogOptions()
+        {
+            if (_activeDialog?.Checks is { Count: > 0 }) DialogOptionsScroll.MaxHeight = Math.Clamp(ActualHeight - 340, 220, 520);
+        }
+
+        /// <summary>Sets the opacity of a dialog row part, with a short fade when the user flips the switch.</summary>
+        private static void Dim(UIElement element, double opacity, bool animate)
+        {
+            if (animate)
+            {
+                element.BeginAnimation(OpacityProperty, new DoubleAnimation(opacity, TimeSpan.FromMilliseconds(150)));
+                return;
+            }
+
+            element.BeginAnimation(OpacityProperty, null);
+            element.Opacity = opacity;
         }
 
         private void CompleteDialog(DialogChoice choice, int optionIndex = -1)
@@ -858,6 +945,9 @@ namespace ReduxInstaller
                 // Set to flip the switches of the next "parts" dialog in a specific way.
                 Action<IReadOnlyList<DialogCheck>>? tweakChecks = null;
 
+                // Set to answer the dialogs that are neither switches nor handled by default (null = default).
+                Func<DialogRequest, (DialogChoice Choice, int Index)?>? respond = null;
+
                 // Never hang on a dialog nobody can click: screenshot it and dismiss.
                 async Task Settle(Task operation, string name)
                 {
@@ -866,14 +956,27 @@ namespace ReduxInstaller
                         await Task.Delay(100);
                         if (_activeDialog == null) continue;
                         await Shot(name + "-dialog", 400);
+                        if (_activeDialog != null && respond?.Invoke(_activeDialog) is { } answer)
+                        {
+                            CompleteDialog(answer.Choice, answer.Index);
+                            continue;
+                        }
+
                         if (_activeDialog?.Checks is { Count: > 1 } toTweak && tweakChecks != null)
                         {
                             tweakChecks(toTweak);
                         }
-                        else if (_activeDialog?.Checks is { Count: > 1 } switches && script.Contains("parts"))
+                        else if (_activeDialog?.Checks is { Count: > 1 } && script.Contains("parts") &&
+                                 DialogOptions.Children.Count > 1 && DialogOptions.Children[1] is Border secondRow)
                         {
-                            // Leave the second part out, to exercise a partial install.
-                            switches[1].IsChecked = false;
+                            // Leave the second part out, to exercise a partial install: by a click on its row,
+                            // the way a user does it.
+                            foreach (var routed in new[] { MouseLeftButtonDownEvent, MouseLeftButtonUpEvent })
+                            {
+                                secondRow.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left) { RoutedEvent = routed });
+                            }
+
+                            await Shot(name + "-dialog-off", 400);
                         }
                         CompleteDialog(_activeDialog?.Checks != null ? DialogChoice.Primary : DialogChoice.Dismissed);
                     }
@@ -984,6 +1087,126 @@ namespace ReduxInstaller
                     await Settle(removal, "85-remove");
                     Dump("85-files.txt");
                     _coordinator.Dismiss();
+                }
+
+                if (script.Contains("mix") && inSandbox && LibraryService.Instance.Entries.Count >= 2)
+                {
+                    var entries = LibraryService.Instance.Entries;
+                    var first = entries.First(e => e.Name.Contains("Alpha"));
+                    var second = entries.First(e => e.Name.Contains("Beta"));
+                    var log = new List<string>();
+
+                    void Dump(string name)
+                    {
+                        var manifest = ModInstallService.Instance.LoadManifest(sandbox);
+                        File.WriteAllLines(Path.Combine(folder, name), new[] { "packages: " + string.Join(", ", manifest?.Packages.Select(p => p.Name) ?? Array.Empty<string>()) }
+                            .Concat((manifest?.Files ?? new()).Select(f => $"{f.Owner,-12} {f.Action,-8} {f.Path}").OrderBy(l => l)));
+                    }
+
+                    respond = dialog =>
+                    {
+                        log.Add($"dialog: {dialog.Title} | {dialog.Message} | [{dialog.PrimaryText}] [{dialog.SecondaryText}] options={dialog.Options?.Count ?? 0} checks={dialog.Checks?.Count ?? 0}");
+                        if (dialog.Checks != null) return null;                                   // the switches: default handling
+                        if (dialog.Options is { Count: > 0 }) return (DialogChoice.Primary, 0);    // "which mod": the newest one
+                        return (DialogChoice.Primary, -1);                                        // the recommended button
+                    };
+
+                    Navigate(PageId.Install, InstallTab.Library);
+                    await Shot("100-library", 900);
+                    await Settle(_coordinator.InstallFromLibraryAsync(first), "101-alpha");
+                    _coordinator.Dismiss();
+                    Dump("101-files.txt");
+
+                    // The second mod: only its gun pack.
+                    tweakChecks = checks =>
+                    {
+                        foreach (var check in checks) check.IsChecked = check.Title == L.T("Part_Gunpack");
+                    };
+                    await Settle(_coordinator.InstallFromLibraryAsync(second), "102-beta-gunpack");
+                    tweakChecks = null;
+                    await Shot("102-beta-done", 900);
+                    _coordinator.Dismiss();
+                    Dump("102-files.txt");
+                    Navigate(PageId.Manage);
+                    await Shot("103-manage-mixed", 1200);
+
+                    // Change parts of the newest mod: add its Redux as well.
+                    tweakChecks = checks => checks[0].IsChecked = true;
+                    await Settle(_coordinator.ChangePartsAsync(), "104-change");
+                    tweakChecks = null;
+                    _coordinator.Dismiss();
+                    Dump("104-files.txt");
+                    Navigate(PageId.Manage);
+                    await Shot("105-manage-after", 1200);
+
+                    // The first mod again, in full: everything is covered, so it simply replaces what is there.
+                    await Settle(_coordinator.InstallFromLibraryAsync(first), "106-alpha-again");
+                    _coordinator.Dismiss();
+                    Dump("106-files.txt");
+
+                    var removal = _coordinator.RemoveAsync();
+                    await Settle(removal, "107-remove");
+                    Dump("107-files.txt");
+                    _coordinator.Dismiss();
+                    respond = null;
+                    File.WriteAllLines(Path.Combine(folder, "100-dialogs.txt"), log);
+                }
+
+                // A pure gun pack (packed as bare pack folders) on top of a full mod.
+                if (script.Contains("gunonly") && inSandbox && LibraryService.Instance.Entries.Count >= 2)
+                {
+                    var entries = LibraryService.Instance.Entries;
+                    var log = new List<string>();
+
+                    void Dump(string name)
+                    {
+                        var manifest = ModInstallService.Instance.LoadManifest(sandbox);
+                        File.WriteAllLines(Path.Combine(folder, name), new[] { "packages: " + string.Join(", ", manifest?.Packages.Select(p => p.Name) ?? Array.Empty<string>()) }
+                            .Concat((manifest?.Files ?? new()).Select(f => $"{f.Owner,-12} {f.Action,-8} {f.Path}").OrderBy(l => l)));
+                    }
+
+                    respond = dialog =>
+                    {
+                        log.Add($"dialog: {dialog.Title} | {dialog.Message} | [{dialog.PrimaryText}] [{dialog.SecondaryText}] checks={dialog.Checks?.Count ?? 0}");
+                        return dialog.Checks != null ? null : (DialogChoice.Primary, -1);
+                    };
+
+                    Navigate(PageId.Install, InstallTab.Library);
+                    await Shot("120-library", 900);
+                    await Settle(_coordinator.InstallFromLibraryAsync(entries.First(e => e.Name.Contains("Alpha"))), "121-alpha");
+                    _coordinator.Dismiss();
+                    await Settle(_coordinator.InstallFromLibraryAsync(entries.First(e => e.Name.Contains("Guns"))), "122-guns");
+                    await Shot("122-guns-done", 900);
+                    _coordinator.Dismiss();
+                    Dump("122-files.txt");
+                    Navigate(PageId.Manage);
+                    await Shot("123-manage", 1200);
+                    Navigate(PageId.Home);
+                    await Shot("123-home", 900);
+                    await Settle(_coordinator.RemoveAsync(), "124-remove");
+                    Dump("124-files.txt");
+                    _coordinator.Dismiss();
+                    respond = null;
+                    File.WriteAllLines(Path.Combine(folder, "120-dialogs.txt"), log);
+
+                    Navigate(PageId.Install, InstallTab.Catalog);
+                    await Shot("125-catalog", 3000);
+                    (PageHost.Content as InstallView)?.FilterContentForTest(3);
+                    await Shot("126-catalog-gunpack-only", 900);
+                    (PageHost.Content as InstallView)?.FilterContentForTest(0);
+                }
+
+                if (script.Contains("contents"))
+                {
+                    Navigate(PageId.Install, InstallTab.Catalog);
+                    await Shot("110-catalog-contents", 3000);
+                    (PageHost.Content as InstallView)?.FilterContentForTest(1);
+                    await Shot("111-catalog-with-gunpack", 900);
+                    (PageHost.Content as InstallView)?.FilterContentForTest(2);
+                    await Shot("112-catalog-without-gunpack", 900);
+                    (PageHost.Content as InstallView)?.FilterContentForTest(0);
+                    (PageHost.Content as InstallView)?.OpenFirstDetails();
+                    await Shot("113-details", 900);
                 }
 
                 var queueSpec = Environment.GetEnvironmentVariable("REDUX_INSTALLER_SHOT_QUEUE");

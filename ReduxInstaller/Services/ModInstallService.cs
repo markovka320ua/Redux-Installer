@@ -53,6 +53,9 @@ namespace ReduxInstaller.Services
 
         public long Size { get; set; }
         public long LastWriteUtcTicks { get; set; }
+
+        /// <summary>Name of the package this file came from (null in manifests written before 4.4).</summary>
+        public string? Owner { get; set; }
     }
 
     public static class ManifestActions
@@ -80,6 +83,39 @@ namespace ReduxInstaller.Services
 
         [JsonIgnore]
         public InstalledPackage? LatestPackage => Packages.Count > 0 ? Packages[^1] : null;
+
+        /// <summary>The package a file came from; files of older manifests belong to the latest package.</summary>
+        public string OwnerOf(ManifestFile file) => file.Owner ?? LatestPackage?.Name ?? "";
+
+        /// <summary>
+        /// Writes the owner into the files that have none (a manifest written before 4.4): they belong to the mod
+        /// that was installed last. Has to happen before another package is added, or they would pass to that one.
+        /// </summary>
+        public void AdoptLegacyFiles()
+        {
+            var owner = LatestPackage?.Name;
+            if (string.IsNullOrEmpty(owner)) return;
+            foreach (var file in Files) file.Owner ??= owner;
+        }
+
+        /// <summary>Names of the installed mods, without repeats.</summary>
+        [JsonIgnore]
+        public IReadOnlyList<string> PackageNames => Packages
+            .Select(p => p.Name).Where(n => !string.IsNullOrWhiteSpace(n)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+        /// <summary>What is installed, in one line: "Redux Alpha + Guns Only" when the parts come from two mods.</summary>
+        [JsonIgnore]
+        public string DisplayName => PackageNames is { Count: > 0 } names ? string.Join(" + ", names) : "Redux";
+
+        /// <summary>Forgets the packages that no longer have a single file installed.</summary>
+        public void PrunePackages()
+        {
+            if (Files.Count == 0 || Files.Any(f => f.Owner == null)) return;
+
+            var owners = new HashSet<string>(Files.Select(f => f.Owner!), StringComparer.OrdinalIgnoreCase);
+            if (!Packages.Any(p => owners.Contains(p.Name))) return; // names do not line up: leave it alone
+            Packages.RemoveAll(p => !owners.Contains(p.Name));
+        }
 
         [JsonIgnore]
         public int ReplacedCount => Files.Count(f => f.Action == ManifestActions.Replaced);
@@ -225,6 +261,7 @@ namespace ReduxInstaller.Services
 
             var detection = ModLayout.DetectRoot(archive.Entries.Select(e => e.Path));
             var prefix = forcedRootPrefix ?? detection.Prefix;
+            var rootTarget = string.Equals(prefix, detection.Prefix, StringComparison.OrdinalIgnoreCase) ? detection.Target : "";
             var gtaRoot = Path.GetFullPath(gtaPath).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
 
             var files = new List<PlannedFile>();
@@ -234,7 +271,7 @@ namespace ReduxInstaller.Services
 
             foreach (var entry in archive.Entries)
             {
-                var relative = ModLayout.MapToRelativePath(entry.Path, prefix, out var wasProtected);
+                var relative = ModLayout.MapToRelativePath(entry.Path, prefix, out var wasProtected, rootTarget);
                 if (wasProtected) protectedCount++;
 
                 if (relative == null)
@@ -325,12 +362,14 @@ namespace ReduxInstaller.Services
             }
 
             var manifest = LoadManifest(gtaPath) ?? new InstallManifest();
+            manifest.AdoptLegacyFiles();
             var known = manifest.Files.ToDictionary(f => f.Path, StringComparer.OrdinalIgnoreCase);
 
             var planned = plan.Files.ToDictionary(f => f.EntryPath, StringComparer.Ordinal);
             var wanted = new HashSet<string>(planned.Keys, StringComparer.Ordinal);
 
             var sessionNew = new List<ManifestFile>();   // entries created by this run (can be rolled back)
+            var takenOver = 0;                           // files of an installed mod overwritten by this run
             long bytesDone = 0;
             var filesDone = 0;
             var lastReport = DateTime.MinValue;
@@ -388,7 +427,7 @@ namespace ReduxInstaller.Services
                     if (known.TryGetValue(file.RelativePath, out var existing))
                     {
                         // Already ours (re-install / second mod over the first): the original is safe in the backup.
-                        if (repair && File.Exists(target) && !IsIntact(existing, target))
+                        if (File.Exists(target) && !IsIntact(existing, target))
                         {
                             // The game replaced this file after the installation (an update): its new version
                             // is the original worth keeping, the one saved earlier is stale.
@@ -401,10 +440,12 @@ namespace ReduxInstaller.Services
 
                         ReplaceFile(temp, target);
                         Stamp(existing, target);
+                        existing.Owner = package.Name;
+                        takenOver++;
                     }
                     else
                     {
-                        var record = new ManifestFile { Path = file.RelativePath };
+                        var record = new ManifestFile { Path = file.RelativePath, Owner = package.Name };
                         if (File.Exists(target))
                         {
                             var backup = Path.Combine(backupRoot, file.RelativePath);
@@ -441,7 +482,14 @@ namespace ReduxInstaller.Services
                 package.InstalledAtUtc = DateTime.UtcNow;
                 package.FileCount = filesDone;
                 package.TotalBytes = bytesDone;
-                if (!repair) manifest.Packages.Add(package);
+                if (!repair)
+                {
+                    // Installing the same mod again replaces its earlier entry.
+                    manifest.Packages.RemoveAll(p => string.Equals(p.Name, package.Name, StringComparison.OrdinalIgnoreCase));
+                    manifest.Packages.Add(package);
+                }
+
+                manifest.PrunePackages();
                 manifest.AppVersion = typeof(ModInstallService).Assembly.GetName().Version?.ToString(3);
                 SaveManifest(gtaPath, manifest);
 
@@ -456,6 +504,16 @@ namespace ReduxInstaller.Services
                     cancelled ? "Install cancelled – rolling back" : "Install failed – rolling back", cancelled ? null : ex);
 
                 TryDelete(currentTemp);
+                if (!repair && takenOver > 0)
+                {
+                    // Files of the mod underneath already hold the new content and cannot be put back:
+                    // record the new mod, so they have an owner that can be repaired, changed or removed.
+                    package.InstalledAtUtc = DateTime.UtcNow;
+                    package.FileCount = takenOver;
+                    manifest.Packages.RemoveAll(p => string.Equals(p.Name, package.Name, StringComparison.OrdinalIgnoreCase));
+                    manifest.Packages.Add(package);
+                }
+
                 Rollback(gtaPath, manifest, sessionNew, progress);
                 throw;
             }
@@ -465,7 +523,8 @@ namespace ReduxInstaller.Services
         /// Narrows a plan down to the files of the installed mod that are missing or were changed
         /// (typically by a game update), so "repair" only rewrites what is actually broken.
         /// </summary>
-        public InstallPlan FilterForRepair(InstallPlan plan, string gtaPath)
+        /// <param name="owner">When given, only the files that came from this package are considered.</param>
+        public InstallPlan FilterForRepair(InstallPlan plan, string gtaPath, string? owner = null)
         {
             var manifest = LoadManifest(gtaPath)
                            ?? throw new InstallException(InstallError.NotInstalled, "Nothing is installed");
@@ -474,6 +533,7 @@ namespace ReduxInstaller.Services
             var damaged = plan.Files.Where(file =>
             {
                 if (!known.TryGetValue(file.RelativePath, out var record)) return false;
+                if (owner != null && !string.Equals(manifest.OwnerOf(record), owner, StringComparison.OrdinalIgnoreCase)) return false;
                 var target = Path.Combine(gtaPath, file.RelativePath);
                 return !File.Exists(target) || !IsIntact(record, target);
             }).ToList();
@@ -492,6 +552,21 @@ namespace ReduxInstaller.Services
                 SkippedCount = plan.SkippedCount,
                 ProtectedCount = plan.ProtectedCount
             };
+        }
+
+        /// <summary>The package whose files are damaged (missing or changed), or null when everything is intact.</summary>
+        public string? FindDamagedOwner(string gtaPath)
+        {
+            var manifest = LoadManifest(gtaPath);
+            if (manifest == null) return null;
+
+            foreach (var record in manifest.Files)
+            {
+                var target = Path.Combine(gtaPath, record.Path);
+                if (!File.Exists(target) || !IsIntact(record, target)) return manifest.OwnerOf(record);
+            }
+
+            return null;
         }
 
         private void Rollback(string gtaPath, InstallManifest manifest, List<ManifestFile> sessionNew, IProgress<InstallProgress>? progress)
@@ -673,6 +748,7 @@ namespace ReduxInstaller.Services
                 {
                     // Keep track of what could not be reverted (file in use, …) so the user can retry.
                     manifest.Files = remaining;
+                    manifest.PrunePackages();
                     SaveManifest(gtaPath, manifest);
                 }
             }

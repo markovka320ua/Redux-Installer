@@ -45,6 +45,53 @@ namespace ReduxInstaller.Models
         [JsonPropertyName("date")]
         public string? Date { get; set; }
 
+        /// <summary>What the archive contains: "redux", "gunpack", "sounds" (filled in by tools/catalog-contents.mjs).</summary>
+        [JsonPropertyName("contents")]
+        public List<string>? Contents { get; set; }
+
+        [JsonIgnore]
+        public bool HasContents => Contents is { Count: > 0 };
+
+        public bool HasTag(string tag) => Contents?.Contains(tag, StringComparer.OrdinalIgnoreCase) == true;
+
+        private string _contentsLabel = "";
+
+        /// <summary>The contents in the user's language, e.g. "Redux · Gun pack · Sounds" (set by the view).</summary>
+        [JsonIgnore]
+        public string ContentsLabel
+        {
+            get => _contentsLabel;
+            set
+            {
+                if (_contentsLabel == value) return;
+                _contentsLabel = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ContentsLabel)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasContentsLabel)));
+            }
+        }
+
+        [JsonIgnore]
+        public bool HasContentsLabel => _contentsLabel.Length > 0;
+
+        private string _kindLabel = "";
+
+        /// <summary>"Gun pack" / "Sounds" for entries that are not a full Redux (set by the view); empty otherwise.</summary>
+        [JsonIgnore]
+        public string KindLabel
+        {
+            get => _kindLabel;
+            set
+            {
+                if (_kindLabel == value) return;
+                _kindLabel = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(KindLabel)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasKindLabel)));
+            }
+        }
+
+        [JsonIgnore]
+        public bool HasKindLabel => _kindLabel.Length > 0;
+
         [JsonIgnore]
         public bool HasVideo => !string.IsNullOrWhiteSpace(VideoUrl);
 
