@@ -48,7 +48,7 @@ namespace ReduxInstaller.Services
         private ReduxCatalogService()
         {
             _http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
-            _http.DefaultRequestHeaders.UserAgent.ParseAdd("ReduxInstaller/4.3");
+            _http.DefaultRequestHeaders.UserAgent.ParseAdd("ReduxInstaller/4.4");
         }
 
         public async Task<IReadOnlyList<ReduxModItem>> GetModsAsync(bool forceRefresh = false)
