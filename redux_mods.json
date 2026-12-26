@@ -103,5 +103,50 @@
     "download_url": "https://drive.usercontent.google.com/download?id=164qWZfkJ0ofdzNB4Kl0TgSypYkLQQp1Y&export=download&authuser=0",
     "short_description": "FLOW LOTUS GUNPACK",
     "full_description": "FLOW LOTUS GUNPACK"
+  },
+  {
+    "id": "gunpack-shine-glow",
+    "title": "SHINE GUNPACK GLOW",
+    "version": "v1.0",
+    "badge": "New",
+    "date": "2026",
+    "author": "/shin",
+    "size": "251 MB",
+    "contents": ["gunpack"],
+    "image_url": "https://i.imgur.com/A7Sowup.jpeg",
+    "video_url": "",
+    "download_url": "https://drive.usercontent.google.com/download?id=1aHYO9WuwBajGPIe1Erc2V40siefXBkss&export=download&authuser=0",
+    "short_description": "SHINE GUNPACK GLOW",
+    "full_description": "SHINE GUNPACK GLOW"
+  },
+  {
+    "id": "gunpack-ranger",
+    "title": "GunPack Ranger",
+    "version": "v1.0",
+    "badge": "New",
+    "date": "2026",
+    "author": "PANIKA MODS",
+    "size": "105 MB",
+    "contents": ["gunpack"],
+    "image_url": "https://ni.hubcore.org/127d8a11_w640.webp",
+    "video_url": "",
+    "download_url": "https://drive.usercontent.google.com/download?id=1P27QQf1nh8oogoRRqKC9R7N8rMk3StTK&export=download&authuser=0",
+    "short_description": "GunPack Ranger by Dionis",
+    "full_description": "Heavy Rifle\nHeavy Shotgun\nHeavy Sniper MK2\nHeavy Sniper\nMarksm Mk2\nCarbine Rifle MK2\nSpecial Carabine MK2\nSpecial Carabine\nAssault Shotgun\nPulik mk2"
+  },
+  {
+    "id": "redux-gucci-v3",
+    "title": "Gucci V3",
+    "version": "v3.0",
+    "badge": "New",
+    "date": "2026",
+    "author": "GUCCI FAMQ",
+    "size": "105 MB",
+    "contents": ["redux", "sounds"],
+    "image_url": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTdJqfbfsTpUqCRDXakaae20SIydCkrhK9uK6b6PGZjDQ&s=10",
+    "video_url": "https://www.youtube.com/watch?v=ZJwjCsNIWOk",
+    "download_url": "https://drive.usercontent.google.com/download?id=11wI64xVCJoQrEHAX9kl4ShCcGaJBEua4&export=download&authuser=0",
+    "short_description": "GUCCI REDUX V3",
+    "full_description": "GUCCI REDUX V3"
   }
 ]
