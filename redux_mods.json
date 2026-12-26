@@ -88,5 +88,20 @@
     "download_url": "https://drive.usercontent.google.com/download?id=1tlX31qn74yS3DYBdJE3OfdUZC1r2a4KJ&export=download&authuser=0&confirm=t&uuid=eeabed6e-a9f9-437f-83c6-accda7c00e7d&at=AMrWOn3XuZyk9HdW8z3FPHepRJfe%3A1796160655838",
     "short_description": "Redux для слабых/средних ПК.",
     "full_description": "Redux AlexBoom:\n\n• Прибавлены звуки ходьбы и залазов по лестнице, теперь вы будете слышать врага первее!\n• Слегка высветлены персонажи, что бы в темноте время суток было легче развидеть противника!\n• Ну и далее огромная куча кастомных моментов начиная с интерьеров и заканчивая дорогами."
+  },
+  {
+    "id": "gunpack-flow-lotus",
+    "title": "FLOW LOTUS GUNPACK",
+    "version": "v1.0",
+    "badge": "New",
+    "date": "2026",
+    "author": "FLOW",
+    "size": "48 MB",
+    "contents": ["gunpack"],
+    "image_url": "https://ni.hubcore.org/70d7b073_w640.webp",
+    "video_url": "",
+    "download_url": "https://drive.usercontent.google.com/download?id=164qWZfkJ0ofdzNB4Kl0TgSypYkLQQp1Y&export=download&authuser=0",
+    "short_description": "FLOW LOTUS GUNPACK",
+    "full_description": "FLOW LOTUS GUNPACK"
   }
 ]
