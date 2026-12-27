@@ -133,20 +133,5 @@
     "download_url": "https://drive.usercontent.google.com/download?id=1P27QQf1nh8oogoRRqKC9R7N8rMk3StTK&export=download&authuser=0",
     "short_description": "GunPack Ranger by Dionis",
     "full_description": "Heavy Rifle\nHeavy Shotgun\nHeavy Sniper MK2\nHeavy Sniper\nMarksm Mk2\nCarbine Rifle MK2\nSpecial Carabine MK2\nSpecial Carabine\nAssault Shotgun\nPulik mk2"
-  },
-  {
-    "id": "redux-gucci-v3",
-    "title": "Gucci V3",
-    "version": "v3.0",
-    "badge": "New",
-    "date": "2026",
-    "author": "GUCCI FAMQ",
-    "size": "1.87 GB",
-    "contents": ["redux", "sounds"],
-    "image_url": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTdJqfbfsTpUqCRDXakaae20SIydCkrhK9uK6b6PGZjDQ&s=10",
-    "video_url": "https://www.youtube.com/watch?v=ZJwjCsNIWOk",
-    "download_url": "https://drive.usercontent.google.com/download?id=11wI64xVCJoQrEHAX9kl4ShCcGaJBEua4&export=download&authuser=0",
-    "short_description": "GUCCI REDUX V3",
-    "full_description": "GUCCI REDUX V3"
   }
 ]
