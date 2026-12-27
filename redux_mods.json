@@ -133,5 +133,35 @@
     "download_url": "https://drive.usercontent.google.com/download?id=1P27QQf1nh8oogoRRqKC9R7N8rMk3StTK&export=download&authuser=0",
     "short_description": "GunPack Ranger by Dionis",
     "full_description": "Heavy Rifle\nHeavy Shotgun\nHeavy Sniper MK2\nHeavy Sniper\nMarksm Mk2\nCarbine Rifle MK2\nSpecial Carabine MK2\nSpecial Carabine\nAssault Shotgun\nPulik mk2"
+  },
+  {
+    "id": "gunpack-aura",
+    "title": "АУРА ГАН-ПАК",
+    "version": "v1.0",
+    "badge": "New",
+    "date": "2026",
+    "author": "MODS OG",
+    "size": "44.5 MB",
+    "contents": ["gunpack"],
+    "image_url": "https://ni.hubcore.org/8f912e90_w640.webp",
+    "video_url": "",
+    "download_url": "https://drive.usercontent.google.com/download?id=1g-1nAPBpWjbCntddvOzVml39RMf7a8iC&export=download&authuser=0",
+    "short_description": "АУРА ГАН-ПАК",
+    "full_description": "Heavy Shotgun\nHeavy Rifle\nSPECIAL CARBINE МК1+МК2\nASSAULT SHOTGUN\nРЕВИК\nСМГ\nКАРАБИН\nХЕВИК МК2\nМАРСМАНКА\nХЕВИК МК1"
+  },
+  {
+    "id": "gunpack-vampkiss-killa",
+    "title": "VAMPKISS KILLA GP",
+    "version": "v1.0",
+    "badge": "New",
+    "date": "2026",
+    "author": "KILLA",
+    "size": "66.8 MB",
+    "contents": ["gunpack"],
+    "image_url": "https://ni.hubcore.org/47289af7_w640.webp",
+    "video_url": "",
+    "download_url": "https://drive.usercontent.google.com/download?id=19D_zW2FMOZBnUVpwe7Dr-UlDKGdZ8cL3&export=download&authuser=0",
+    "short_description": "AMPKISS KILLA GP",
+    "full_description": "Список изменений:\nСтоят визуальные моды,\nВнутриигровые моды вырезаны,\nГаны уменьшены на 10%,\nКоллизия на ганах вырезана,\n3 расцеветки ( черный, белый, розовый ),\n\nЗаменяет:\nCarbineRifle,\nHeavyRifle,\nSpecialCarbine,\nSpecialCarbineMK2,\nAssault Shotgun,\nHeavyShotgun,\nCombatMK2,\nМини-СМГ,\n\nУстановка:\npatchday18ng - Ганпак,"
   }
 ]
